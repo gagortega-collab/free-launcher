@@ -39,7 +39,7 @@ android {
         targetSdk play ? 36 : 28
         versionCode 98
         versionName '2.58.0'
-        manifestPlaceholders = [appLabel: 'StradaOS']
+        manifestPlaceholders = [appLabel: 'free-launcher']
     }
 
     signingConfigs {
@@ -65,7 +65,7 @@ android {
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-prueba'
-            manifestPlaceholders = [appLabel: play ? 'StradaOS Play Prueba' : 'StradaOS Prueba']
+            manifestPlaceholders = [appLabel: play ? 'free-launcher Play Prueba' : 'free-launcher Prueba']
             if (ksPath) signingConfig signingConfigs.release
         }
     }
@@ -99,7 +99,7 @@ android {
 
     applicationVariants.configureEach { variant ->
         variant.outputs.configureEach {
-            outputFileName = play ? "StradaOS-Play-${variant.versionName}.apk" : "StradaOS-${variant.versionName}.apk"
+            outputFileName = play ? "free-launcher-Play-${variant.versionName}.apk" : "free-launcher-${variant.versionName}.apk"
         }
     }
 }

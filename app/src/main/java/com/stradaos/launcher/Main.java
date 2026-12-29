@@ -211,8 +211,8 @@ public class Main extends Activity {
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         I18n.init(this, prefs);
         Mirage.init(this, prefs);
-        Trial.refresh(this, false);              // 2.51: interruptor de la prueba de temas (prueba.json)
-        if (Trial.theme(this) != null) h.postDelayed(trialTick, 15000);
+        // Deshabilitado: no hay pruebas con anuncios ni polling remoto.
+        if (Trial.theme(this) != null) Trial.end(this, prefs.getString("premium_theme", null));
         LiveMapView.headingUp = prefs.getBoolean("map_heading", false);
         LiveMapView.carLow = prefs.getInt("map_car_pos", 0) == 1;
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -541,7 +541,9 @@ public class Main extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (Trial.theme(this) != null) { h.removeCallbacks(trialTick); h.post(trialTick); }   // 2.51
+        updatePicoYPlacaUi();
+        PicoYPlaca.refreshIfNeeded(this, false, new Runnable() { public void run() { h.post(new Runnable() { public void run() { updatePicoYPlacaUi(); } }); } });
+        // Prueba de temas deshabilitada.
         if (pinAsk != null) h.post(new Runnable() { public void run() { askPin(); } });   // 2.56
         trialPollNow();   // 2.51: volvió del navegador o del celular con la prueba pedida
         resumed = true;
@@ -2015,7 +2017,7 @@ public class Main extends Activity {
         mgWxDesc = null; mgWxHiLo = null; mgMaintTv = null; mgMaintLeftTv = null; mgMaintIc = null; mgSpeedHead = null;
         if (mgLink != null) { mgLink.removeSurface(); mgLink = null; }
         crClock = false; crStage = null; crPanel = null; crHandle = null; crObdBox = null; crStripBox = null; crNavBox = null; crSearch = null;
-        crPill = null; crCtl = null; crStripV = null; crBig = null; crWave = null; crEq = null; crMini = null; crTabDot = null; crHideIc = null;
+        crPill = null; crCtl = null; crStripV = null; crBig = null; crMario = null; crPpTv = null; crPpW = 0; crWave = null; crEq = null; crMini = null; crTabDot = null; crHideIc = null;
         crShowIc = null; crTitle = null; crAmTv = null; crWxTv = null; crWxIc = null; crBody = null; crMaintBox = null; crWxBox = null;
         crAppsBox = null; crObdTiles = null; crPanes.clear(); crTabIcs.clear(); crTileTv.clear();
         if (crAnim != null) { crAnim.cancel(); crAnim = null; }
@@ -5179,11 +5181,9 @@ public class Main extends Activity {
         return id != null && premiumUnlocked(id);
     }
 
-    /** Aurora y Cobalto son gratis para todos desde la 2.24. Los temas siguientes: en StradaOS Prueba sin código
-     *  y, en la versión normal, con el código atado al ID de la pantalla (Fase 3). */
+    /** Todos los temas conocidos están desbloqueados sin pago ni anuncios. */
     private boolean premiumUnlocked(String id) {
-        return Prem.known(id) && (Prem.free(id) || debugUnlock() || Lic.has(this, id) || (Canal.PLAY && Pay.owns(this, id))
-            || Trial.active(this, id));   // 2.51: prueba de 30 min con anuncio
+        return Prem.known(id);
     }
 
     /** StradaOS Prueba aplica los temas sin código, salvo que se quiera probar el desbloqueo como en la versión normal. */
@@ -7786,6 +7786,7 @@ public class Main extends Activity {
     private Cristal.Glass crPanel, crHandle, crObdBox, crStripBox;
     private View crNavBox, crSearch, crPill, crCtl;
     private Cristal.Speed crStripV, crBig;
+    private MarioSpeedometerView crMario;
     private Cristal.Wave crWave;
     private Cristal.Eq crEq;
     private Cristal.Cover crMini;
@@ -7890,6 +7891,11 @@ public class Main extends Activity {
         if (crCtl != null) crCtl.setTranslationX(p[8] * s);
         if (crStripBox != null) { crStripBox.setTranslationX(p[9] * s); crStripBox.setTranslationY(p[10] * s); }
         if (crObdBox != null) { crObdBox.setTranslationX(p[9] * s); crObdBox.setTranslationY((p[10] + (crStripOn() ? -8 - 38 : crStripH - 38)) * s); }
+        if (crMario != null) {
+            float topY = (p[10] + (crObdBox != null ? (crStripOn() ? -8 - 38 : crStripH - 38) : 0)) * s;
+            crMario.setTranslationX(p[9] * s);
+            crMario.setTranslationY(topY - 300);
+        }
         if (liveMap != null) {
             liveMap.setPads(p[11] * s, p[12] * s, vertical ? p[13] * s : 0);
             liveMap.setBottomCover(p[13] * s);
@@ -8111,6 +8117,11 @@ public class Main extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         int n = 0;
+        TextView pp = crTv("", 12.5f, false, true);
+        pp.setPadding((int) (10 * s), (int) (4 * s), (int) (10 * s), (int) (4 * s));
+        pp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showPicoYPlacaDialog(); } });
+        crPpTv = pp;
+        row.addView(pp, new LinearLayout.LayoutParams(-2, -2));
         boolean wx = prefs.getBoolean("weather_on", true);
         crWxTv = null; crWxIc = null;
         if (wx) {
@@ -8144,22 +8155,26 @@ public class Main extends Activity {
         row.addView(st, new LinearLayout.LayoutParams(-2, -1));
         crPillSt = st;
         crPillWx = wx;
-        crPillW = 16 + (wx ? 84 : 0) + n * 36;
+        crPill = g;
+        updatePicoYPlacaUi();
+        PicoYPlaca.refreshIfNeeded(this, false, new Runnable() { public void run() { h.post(new Runnable() { public void run() { updatePicoYPlacaUi(); } }); } });
+        crPillW = 16 + crPpW + (wx ? 84 : 0) + n * 36;
         row.setPadding((int) (8 * s), 0, (int) (8 * s), 0);
         g.addView(row, new FrameLayout.LayoutParams(-1, -1));
-        if (!wx && n == 0) { crPillW = 0; g.setVisibility(View.GONE); }
+        if (!wx && n == 0 && crPpW == 0) { crPillW = 0; g.setVisibility(View.GONE); }
         place(board, g, 0, vertical ? 16 : CR_M, Math.max(1, crPillW), 44);
-        crPill = g;
     }
 
     private LinearLayout crPillSt;
     private boolean crPillWx;
+    private TextView crPpTv;
+    private float crPpW;
     /** La píldora mide lo que muestra: un equipo sin Bluetooth (o sin Wi-Fi) no deja el hueco vacío. */
     private final Runnable crPillFit = new Runnable() { public void run() {
         if (crPill == null || crPillSt == null) return;
         int n = 0;
         for (int i = 0; i < crPillSt.getChildCount(); i++) if (crPillSt.getChildAt(i).getVisibility() == View.VISIBLE) n++;
-        float w = n == 0 && !crPillWx ? 0 : 16 + (crPillWx ? 84 : 0) + n * 36;
+        float w = 16 + crPpW + (crPillWx ? 84 : 0) + n * 36;
         if (w == crPillW) return;
         crPillW = w;
         ViewGroup.LayoutParams lp = crPill.getLayoutParams();
@@ -8168,6 +8183,77 @@ public class Main extends Activity {
         crPill.setVisibility(w == 0 ? View.GONE : winReady() && winWant ? View.INVISIBLE : View.VISIBLE);
         if (crAnim == null || !crAnim.isRunning()) crApply(crPlaces(crRight(), crHid));
     }};
+
+    private void updatePicoYPlacaUi() {
+        if (crPpTv == null || crPill == null) return;
+        PicoYPlaca.Result r = PicoYPlaca.evaluate(this);
+        crPpTv.setText(r.label);
+        int bgCol, fgCol, pulseRgb;
+        long pulseMs;
+        if (r.state == PicoYPlaca.BAN) {
+            bgCol = 0x4DEF4444; fgCol = LIGHT ? 0xFFB91C1C : 0xFFFCA5A5; pulseRgb = 0xEF4444; pulseMs = 650;
+        } else if (r.state == PicoYPlaca.WARN) {
+            bgCol = 0x3DF59E0B; fgCol = LIGHT ? 0xFFB45309 : 0xFFFBBF24; pulseRgb = 0xF59E0B; pulseMs = 950;
+        } else {
+            bgCol = 0x3822C55E; fgCol = LIGHT ? 0xFF15803D : 0xFF4ADE80; pulseRgb = 0x22C55E; pulseMs = 1300;
+        }
+        crPpTv.setTextColor(fgCol);
+        crPpTv.setBackground(round(bgCol, 14));
+        if (crPill instanceof Cristal.Glass) ((Cristal.Glass) crPill).setPulseColor(pulseRgb, pulseMs);
+        crPpW = (crPpTv.getPaint().measureText(r.label) / s) + 26f;
+        h.post(crPillFit);
+    }
+
+    private void showPicoYPlacaDialog() {
+        final PicoYPlaca.Result r = PicoYPlaca.evaluate(this);
+        String msg = r.cityName + " · Placa terminada en " + r.digit
+            + "\nEstado: " + r.label
+            + "\nDígitos hoy: " + r.todayDigits
+            + (r.detail.length() > 0 ? "\n\n" + r.detail : "");
+        new TB(this, dlg()).raw()
+            .setTitle("Pico y Placa")
+            .setMessage(msg)
+            .setPositiveButton("Dígito (" + r.digit + ")", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { pickPlacaDigit(); }
+            })
+            .setNeutralButton("Ciudad", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { pickPicoYPlacaCity(); }
+            })
+            .setNegativeButton("Actualizar", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    toast("Actualizando Pico y Placa…");
+                    PicoYPlaca.refreshIfNeeded(Main.this, true, new Runnable() {
+                        public void run() { h.post(new Runnable() { public void run() { updatePicoYPlacaUi(); toast("Reglas actualizadas"); } }); }
+                    });
+                }
+            })
+            .show();
+    }
+
+    private void pickPicoYPlacaCity() {
+        final String[] keys = PicoYPlaca.cityKeys(this);
+        final String[] names = PicoYPlaca.cityNames(this);
+        new TB(this, dlg()).raw()
+            .setTitle("Seleccionar ciudad")
+            .setItems(names, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    PicoYPlaca.setCityKey(Main.this, keys[w]);
+                    updatePicoYPlacaUi();
+                }
+            }).show();
+    }
+
+    private void pickPlacaDigit() {
+        final String[] digits = {"0","1","2","3","4","5","6","7","8","9"};
+        new TB(this, dlg()).raw()
+            .setTitle("Último dígito de tu placa")
+            .setItems(digits, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    PicoYPlaca.setDigit(Main.this, w);
+                    updatePicoYPlacaUi();
+                }
+            }).show();
+    }
 
     /** Acercar, alejar y volver al carro. */
     private void crBuildCtl() {
@@ -8198,7 +8284,7 @@ public class Main extends Activity {
 
     /** Abajo: el velocímetro de rayas con el límite y, encima, los datos del motor si se pidieron en la barra. */
     private void crBuildStrip() {
-        crStripBox = null; crStripV = null; crObdBox = null;
+        crStripBox = null; crStripV = null; crObdBox = null; crMario = null;
         if (crStripOn()) {
             crStripBox = crGlass(26);
             crStripV = new Cristal.Speed(this, s * crStripH / 74f, true, LIGHT, RED);
@@ -8206,7 +8292,19 @@ public class Main extends Activity {
             crStripBox.addView(crStripV, new FrameLayout.LayoutParams(-1, -1));
             place(board, crStripBox, 0, 0, crStripW, crStripH);
             crStripBox.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { crShow("car"); } });
+            crStripBox.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) {
+                    boolean next = !prefs.getBoolean("cr_mario_on", true);
+                    prefs.edit().putBoolean("cr_mario_on", next).apply();
+                    if (crMario != null) crMario.setVisibility(next ? View.VISIBLE : View.GONE);
+                    toast(next ? "Mario velocímetro activado" : "Mario velocímetro oculto");
+                    return true;
+                }
+            });
             crLimit();
+            crMario = new MarioSpeedometerView(this);
+            crMario.setVisibility(prefs.getBoolean("cr_mario_on", true) ? View.VISIBLE : View.GONE);
+            board.addView(crMario, new FrameLayout.LayoutParams(Math.round(crStripW * s), 300));
         }
         if (obdOn() && obdBarOn()) {
             crObdBox = crGlass(19);
@@ -8238,13 +8336,25 @@ public class Main extends Activity {
         } else {
             String fn = target.startsWith("fn:") ? target.substring(3) : "apps";
             boolean plain = "apps".equals(fn) || "settings".equals(fn) || "strada".equals(fn);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(plain ? Cristal.off(LIGHT) : Cristal.tint(fn, RED));
-            f.setBackground(g);
-            z = isz * 0.46f;
-            if ("apps".equals(fn)) { Faro.Icon a = new Faro.Icon(this, Faro.I_APPS, Cristal.text(LIGHT)); a.setStroke(2f); ic = a; }
-            else ic = crIcon("nav".equals(fn) ? "navigation" : dockFn(fn)[2], z, plain ? Cristal.text(LIGHT) : 0xFFFFFFFF);
+            // Estilo iOS Liquid Glass: squircle translúcido con borde fino y foco HMI rojo Mazda
+            GradientDrawable normal = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                LIGHT ? new int[]{0xD9FFFFFF, 0x80FFFFFF} : new int[]{0x38FFFFFF, 0x12FFFFFF});
+            normal.setCornerRadius(16 * s);
+            normal.setStroke(Math.max(1, (int) s), LIGHT ? 0xE6FFFFFF : 0x55FFFFFF);
+            GradientDrawable focused = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                LIGHT ? new int[]{0xEEFFFFFF, 0xB3FFFFFF} : new int[]{0x52FFFFFF, 0x22FFFFFF});
+            focused.setCornerRadius(16 * s);
+            focused.setStroke(Math.max(2, (int) (2.5f * s)), RED);
+            android.graphics.drawable.StateListDrawable sld = new android.graphics.drawable.StateListDrawable();
+            sld.addState(new int[]{android.R.attr.state_focused}, focused);
+            sld.addState(new int[]{android.R.attr.state_pressed}, focused);
+            sld.addState(new int[]{}, normal);
+            f.setBackground(sld);
+            f.setFocusable(true);
+            z = isz * 0.44f;
+            int icCol = Cristal.text(LIGHT);
+            if ("apps".equals(fn)) { Faro.Icon a = new Faro.Icon(this, Faro.I_APPS, icCol); a.setStroke(1.9f); ic = a; }
+            else ic = crIcon("nav".equals(fn) ? "navigation" : dockFn(fn)[2], z, icCol);
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (z * s), (int) (z * s));
         lp.gravity = Gravity.CENTER;
@@ -13428,9 +13538,7 @@ public class Main extends Activity {
 
     /** Temas premium (2.42): en cuadrícula, 2 por fila (3 con la vista vertical, que es alta), una miniatura por tema. */
     private void premiumGallery(LinearLayout body, boolean portrait) {
-        TextView note = tv(Canal.PLAY ? "Aurora y Cobalto son gratis. Los demás se compran una sola vez en Google Play. Todas las funciones de StradaOS siguen siendo gratis."
-            : Prem.bundle() ? "Aurora y Cobalto son gratis. Los demás se desbloquean con una donación de 5 USD, o 8 USD por dos temas. Todas las funciones de StradaOS siguen siendo gratis."
-            : "Aurora y Cobalto son gratis. Los demás se desbloquean con una donación. Todas las funciones de StradaOS siguen siendo gratis.", 12, MUTED, false);
+        TextView note = tv("Todos los temas están desbloqueados.", 12, MUTED, false);
         multiLine(note);
         note.setPadding((int) (6 * s), 0, (int) (6 * s), (int) (10 * s));
         body.addView(note);
@@ -13458,13 +13566,7 @@ public class Main extends Activity {
             if (k != perRow - 1) clp.rightMargin = (int) (gap * s);
             rowL.addView(new View(this), clp);
         }
-        if (Canal.PLAY) {
-            TextView rs = tv("Restaurar compras de Google Play", 13, RED, true);
-            rs.setGravity(Gravity.CENTER);
-            rs.setPadding((int) (8 * s), (int) (6 * s), (int) (8 * s), (int) (12 * s));
-            rs.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { playRestore(); } });
-            body.addView(rs, new LinearLayout.LayoutParams(-1, -2));
-        }
+
     }
 
     private View premiumThumb(String id, boolean portrait, boolean light, boolean sel) {
@@ -13584,17 +13686,6 @@ public class Main extends Activity {
                 .setPositiveButton(I18n.t("Cerrar"), null)
                 .show();
         }});
-        if (getPackageName().endsWith(".debug") && !free) {
-            // solo en StradaOS Prueba: probar el desbloqueo de verdad (con el ID y el código de esta pantalla)
-            final boolean t = prefs.getBoolean("lic_test", false);
-            TextView tt = tv(t ? "Prueba: volver a aplicar sin código" : "Prueba: desbloquear como en la versión normal", 11, RED, true);
-            multiLine(tt);
-            tt.setPadding((int) (2 * s), (int) (6 * s), 0, 0);
-            cell.addView(tt);
-            tt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-                prefs.edit().putBoolean("lic_test", !t).apply();
-                showSettings(C_STYLE); }});
-        }
         return cell;
     }
 
@@ -15274,6 +15365,9 @@ public class Main extends Activity {
             feedMap(l);
             sunSpot(l.getLatitude(), l.getLongitude());
             saveLoc(l);
+            PicoYPlaca.updateLocation(Main.this, l.getLatitude(), l.getLongitude(), new Runnable() {
+                public void run() { h.post(new Runnable() { public void run() { updatePicoYPlacaUi(); } }); }
+            });
             if (premium && Prem.halo()) Halo.Trip.fix(prefs, l.hasSpeed() ? l.getSpeed() * 3.6f : 0, l.hasAltitude() ? l.getAltitude() : Double.NaN);
         }
         public void onStatusChanged(String p, int st, Bundle e) { }
@@ -15584,6 +15678,7 @@ public class Main extends Activity {
         if (mgGauge != null) mgGauge.setSpeed(kmh < 2 ? 0 : v, ok);
         if (hlFace != null) { hlFace.setSpeed(kmh < 2 ? 0 : v, ok); hlFace.setLimit(limitShown()); haloData(); }
         if (crStripV != null) crStripV.setSpeed(kmh < 2 ? 0 : v, ok);
+        if (crMario != null) crMario.setSpeedKmh(ok ? (kmh < 2 ? 0 : kmh) : 0);
         if (crBig != null) crBig.setSpeed(kmh < 2 ? 0 : v, ok);
         crLimit();
         if (mgSpeedHead != null) mgSpeedHead.setText(I18n.t("Velocidad") + " · " + (fromObd ? "OBD" : "GPS"));

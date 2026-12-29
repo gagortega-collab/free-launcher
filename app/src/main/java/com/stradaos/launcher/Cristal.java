@@ -48,14 +48,14 @@ final class Cristal {
     /** Lo apagado: las rayas sin llenar, el resto de la línea de tiempo, las barras de los mantenimientos. */
     static int off(boolean l) { return l ? 0x2E0E141E : 0x3DE2E9F5; }
 
-    /** El velo del vidrio. Con el mapa en otro modo que la interfaz (claro debajo de vidrio oscuro) va más cargado. */
+    /** El velo Liquid Glass (iOS): translúcido y limpio, con un poco más de carga si el mapa está en otro modo. */
     static int veil(boolean l, boolean mapLight) {
         boolean cross = l != mapLight;
-        return l ? (cross ? 0xB8FFFFFF : 0x73FFFFFF) : (cross ? 0xB8121826 : 0x99121826);
+        return l ? (cross ? 0xA8FFFFFF : 0x5CFFFFFF) : (cross ? 0x9C121826 : 0x5C121B2B);
     }
 
-    /** Verde de la tarjeta de la guía. */
-    static final int NAV = 0xC716965A;
+    /** Verde Liquid Glass de la tarjeta de la guía. */
+    static final int NAV = 0xAD109A58;
 
     /** Color del círculo de cada función en la barra y en los accesos (el de la música es el acento). */
     static int tint(String fn, int accent) {
@@ -218,7 +218,11 @@ final class Cristal {
         private final Paint pGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pRim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pPulse = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pShade = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private int pulseRgb;
+        private float pulsePhase;
+        private android.animation.ValueAnimator pulseAnim;
         private final RectF r = new RectF();
         private final Path clip = new Path();
         private final Matrix m = new Matrix();
@@ -244,6 +248,44 @@ final class Cristal {
 
         Glass flat() { shadow = false; return this; }
         void setVeil(int v) { if (v != veil) { veil = v; invalidate(); } }
+
+        void setPulseColor(int rgb, long halfPeriodMs) {
+            int clean = rgb & 0x00FFFFFF;
+            if (clean == pulseRgb && pulseAnim != null && pulseAnim.isRunning()) return;
+            pulseRgb = clean;
+            if (pulseAnim != null) { pulseAnim.cancel(); pulseAnim = null; }
+            if (pulseRgb == 0) { invalidate(); return; }
+            pPulse.setStyle(Paint.Style.STROKE);
+            pPulse.setStrokeWidth(Math.max(2f, 2.4f * s));
+            pulseAnim = android.animation.ValueAnimator.ofFloat(0.25f, 1f);
+            pulseAnim.setDuration(Math.max(400L, halfPeriodMs));
+            pulseAnim.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            pulseAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            pulseAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    pulsePhase = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            if (isAttachedToWindow() && getVisibility() == VISIBLE) pulseAnim.start();
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (pulseAnim != null && getVisibility() == VISIBLE && !pulseAnim.isStarted()) pulseAnim.start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (pulseAnim != null) pulseAnim.cancel();
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (pulseAnim == null) return;
+            if (visibility == VISIBLE && isAttachedToWindow()) { if (!pulseAnim.isStarted()) pulseAnim.start(); }
+            else pulseAnim.cancel();
+        }
 
         private float rad() { return Math.min(radius, Math.min(getWidth(), getHeight()) / 2f); }
 
@@ -271,8 +313,8 @@ final class Cristal {
             if (w != gw || h != gh) {
                 gw = w; gh = h;
                 rimAt = Float.NaN;
-                // brillo que entra por arriba a la izquierda y se apaga antes de la mitad
-                pGlow.setShader(new LinearGradient(0, 0, Math.min(w, h) * 0.35f, h * 0.5f, light ? 0x59FFFFFF : 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                // brillo Liquid Glass que entra por arriba a la izquierda y se apaga suavemente
+                pGlow.setShader(new LinearGradient(0, 0, Math.min(w, h) * 0.48f, h * 0.58f, light ? 0x78FFFFFF : 0x3DFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
             }
             c.drawRoundRect(r, k, k, pGlow);
             float e = pLine.getStrokeWidth() / 2 + pRim.getStrokeWidth() * 0.6f;
@@ -282,6 +324,13 @@ final class Cristal {
             e = pRim.getStrokeWidth() / 2;
             r.set(e, e, w - e, h - e);
             c.drawRoundRect(r, k - e, k - e, pRim);
+            if (pulseRgb != 0) {
+                int a = Math.min(255, Math.max(40, Math.round(pulsePhase * 245)));
+                pPulse.setColor((a << 24) | pulseRgb);
+                float pe = pPulse.getStrokeWidth() / 2f;
+                r.set(pe, pe, w - pe, h - pe);
+                c.drawRoundRect(r, Math.max(0, k - pe), Math.max(0, k - pe), pPulse);
+            }
         }
 
         /** El borde de luz: fuerte arriba a la izquierda y abajo a la derecha; la luz viene de un punto fijo de la pantalla. */

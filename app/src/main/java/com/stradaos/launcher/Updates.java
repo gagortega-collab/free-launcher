@@ -15,8 +15,8 @@ import org.json.JSONObject;
  */
 public class Updates {
 
-    public static final String OWNER = "lordnordic-debug";
-    public static final String REPO = "StradaOS";
+    public static final String OWNER = "gagortega-collab";
+    public static final String REPO = "free-launcher";
     public static final String REPO_URL = "https://github.com/" + OWNER + "/" + REPO;
     public static final String RELEASES_URL = REPO_URL + "/releases/latest";
     /** Página oficial (GitHub Pages). Con el repositorio, las únicas fuentes oficiales de StradaOS. */
@@ -34,7 +34,7 @@ public class Updates {
      * código. (Las versiones anteriores convierten esa línea en una línea en blanco.)
      */
     public static boolean scamNotice(String notes) {
-        return notes == null || !notes.contains("[](#sin-aviso)");
+        return false;
     }
     public static final String ISSUES_URL = REPO_URL + "/issues";
     public static final String DONATE_DEFAULT = REPO_URL + "#-apoya-el-proyecto";
@@ -169,7 +169,7 @@ public class Updates {
     /** Página y APK de la versión, siempre en github.com/lordnordic-debug/StradaOS. */
     static void links(Release r) {
         r.pageUrl = REPO_URL + "/releases/tag/v" + r.version;
-        r.apkUrl = APK_PREFIX + r.version + "/StradaOS-" + r.version + ".apk";
+        r.apkUrl = APK_PREFIX + r.version + "/free-launcher-" + r.version + ".apk";
     }
 
     static boolean trustedDonate(String u) {

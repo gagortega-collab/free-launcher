@@ -1,0 +1,189 @@
+{
+  "image": "mario_smb3_atlas.png",
+  "width": 247,
+  "height": 62,
+  "recommendedScale": 4,
+  "pivot": "bottom-center",
+  "frames": [
+    {
+      "name": "small_idle",
+      "x": 2,
+      "y": 2,
+      "w": 12,
+      "h": 15,
+      "pivotX": 6,
+      "pivotY": 15
+    },
+    {
+      "name": "small_walk1",
+      "x": 16,
+      "y": 2,
+      "w": 14,
+      "h": 16,
+      "pivotX": 7,
+      "pivotY": 16
+    },
+    {
+      "name": "small_walk2",
+      "x": 32,
+      "y": 2,
+      "w": 14,
+      "h": 16,
+      "pivotX": 7,
+      "pivotY": 16
+    },
+    {
+      "name": "small_jump",
+      "x": 48,
+      "y": 2,
+      "w": 16,
+      "h": 16,
+      "pivotX": 8,
+      "pivotY": 16
+    },
+    {
+      "name": "super_idle",
+      "x": 66,
+      "y": 2,
+      "w": 14,
+      "h": 27,
+      "pivotX": 7,
+      "pivotY": 27
+    },
+    {
+      "name": "super_walk1",
+      "x": 82,
+      "y": 2,
+      "w": 16,
+      "h": 27,
+      "pivotX": 8,
+      "pivotY": 27
+    },
+    {
+      "name": "super_walk2",
+      "x": 100,
+      "y": 2,
+      "w": 16,
+      "h": 26,
+      "pivotX": 8,
+      "pivotY": 26
+    },
+    {
+      "name": "super_jump",
+      "x": 118,
+      "y": 2,
+      "w": 16,
+      "h": 26,
+      "pivotX": 8,
+      "pivotY": 26
+    },
+    {
+      "name": "fire_idle",
+      "x": 136,
+      "y": 2,
+      "w": 14,
+      "h": 27,
+      "pivotX": 7,
+      "pivotY": 27
+    },
+    {
+      "name": "fire_walk1",
+      "x": 152,
+      "y": 2,
+      "w": 16,
+      "h": 27,
+      "pivotX": 8,
+      "pivotY": 27
+    },
+    {
+      "name": "fire_walk2",
+      "x": 170,
+      "y": 2,
+      "w": 16,
+      "h": 26,
+      "pivotX": 8,
+      "pivotY": 26
+    },
+    {
+      "name": "fire_jump",
+      "x": 188,
+      "y": 2,
+      "w": 16,
+      "h": 26,
+      "pivotX": 8,
+      "pivotY": 26
+    },
+    {
+      "name": "fire_throw",
+      "x": 206,
+      "y": 2,
+      "w": 14,
+      "h": 27,
+      "pivotX": 7,
+      "pivotY": 27
+    },
+    {
+      "name": "leaf_idle",
+      "x": 222,
+      "y": 2,
+      "w": 23,
+      "h": 28,
+      "pivotX": 12,
+      "pivotY": 28
+    },
+    {
+      "name": "leaf_walk1",
+      "x": 2,
+      "y": 32,
+      "w": 22,
+      "h": 28,
+      "pivotX": 11,
+      "pivotY": 28
+    },
+    {
+      "name": "leaf_walk2",
+      "x": 26,
+      "y": 32,
+      "w": 23,
+      "h": 27,
+      "pivotX": 12,
+      "pivotY": 27
+    },
+    {
+      "name": "leaf_fly1",
+      "x": 51,
+      "y": 32,
+      "w": 24,
+      "h": 27,
+      "pivotX": 12,
+      "pivotY": 27
+    },
+    {
+      "name": "leaf_fly2",
+      "x": 77,
+      "y": 32,
+      "w": 23,
+      "h": 28,
+      "pivotX": 12,
+      "pivotY": 28
+    },
+    {
+      "name": "leaf_fly3",
+      "x": 102,
+      "y": 32,
+      "w": 23,
+      "h": 27,
+      "pivotX": 12,
+      "pivotY": 27
+    },
+    {
+      "name": "tanooki_statue",
+      "x": 127,
+      "y": 32,
+      "w": 16,
+      "h": 28,
+      "pivotX": 8,
+      "pivotY": 28
+    }
+  ]
+}
