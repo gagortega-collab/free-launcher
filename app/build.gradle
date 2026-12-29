@@ -37,9 +37,9 @@ android {
         minSdk play ? 23 : 16
         // 28 a propósito: mantiene el comportamiento probado en pantallas viejas y nuevas (Play exige 36).
         targetSdk play ? 36 : 28
-        versionCode 99
-        versionName '2.58.1'
-        manifestPlaceholders = [appLabel: 'free-launcher']
+        versionCode 100
+        versionName '2.58.2'
+        manifestPlaceholders = [appLabel: 'Free Launcher']
     }
 
     signingConfigs {
@@ -65,7 +65,7 @@ android {
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-prueba'
-            manifestPlaceholders = [appLabel: play ? 'free-launcher Play Prueba' : 'free-launcher Prueba']
+            manifestPlaceholders = [appLabel: play ? 'Free Launcher Play Prueba' : 'Free Launcher Prueba']
             if (ksPath) signingConfig signingConfigs.release
         }
     }

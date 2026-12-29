@@ -66,7 +66,7 @@ public class ObdService extends Service implements Obd.Listener {
         }
         Intent open = new Intent(this, Main.class).putExtra("vehiculo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);   // abre el panel del vehículo
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-        b.setSmallIcon(R.drawable.ic_launcher)
+        b.setSmallIcon(R.drawable.ic_stat_launcher)
             .setContentTitle(I18n.t("Monitor del vehículo"))
             .setContentText(Obd.summary())
             .setContentIntent(pi)

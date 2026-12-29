@@ -17,7 +17,7 @@ final class FgNote {
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
-        return new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_launcher)
+        return new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_stat_launcher)
             .setContentTitle(title).setContentText(text).setOngoing(true).build();
     }
 }

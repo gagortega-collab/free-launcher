@@ -1,6 +1,6 @@
 {
-  "version": "2.58.1",
-  "notes": "# free-launcher 2.58.1\n\nSoporte adaptable para celular/moto (ej. Lenovo Z5 horizontal 2246x1080) y Mazda 3 (1920x720):\n\n- Detección automática de pantalla compacta (<7.5\"): iconos, tipografía, píldora y velocímetro más grandes y legibles.\n- Margen seguro automático para notch (DisplayCutout).\n- Panel del reproductor con proporción armónica y centrado verticalmente en pantallas altas.\n- Perfil Carro / Moto independiente en Pico y Placa (reglas moto en pico_y_placa.json v2, incluyendo primer dígito en Medellín).\n- Opción de pulso luminoso estático (modo ahorro para moto).\n- MarioSpeedometerView con escala entera dinámica responsive.\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.1",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.1/free-launcher-2.58.1.apk"
+  "version": "2.58.2",
+  "notes": "# Free Launcher 2.58.2\n\n- Nuevo icono propio (squircle, circular, adaptativo Android 8+ e icono monocromatico de notificacion) y pantalla de bienvenida 'Free Launcher' con logo protagonista.\n- Renombrado completo de textos visibles a 'Free Launcher'.\n- Correccion del velocimetro: km/h por defecto (evita mph en equipos es-US) y 100% sincronizado con Mario.\n- Correccion de la cuadricula de Apps en celular (4x3 en panel compacto sin solapamiento de nombres + margen de notch).\n- Buscador de rutas interno ('Ir a...') siempre accesible sobre el mapa integrado sin perder Waze/Google Maps en el dock.\n- Nuevos rangos de Mario ajustados a 130 km/h (30 / 55 / 85 / 130 km/h, vuelo desde 95 km/h).\n- Fotomultas de Bogota, Cundinamarca, Tolima y Boyaca (184 camaras offline + sincronizacion cada 30 dias desde GitHub) con borde luminoso palpitante (200 m amarillo, 50 m rojo hasta +10 m).\n- Logs locales de telemetria (.jsonl) con sincronizacion segura a repositorio privado en GitHub (token PAT configurable en Ajustes).\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.2",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.2/free-launcher-2.58.2.apk"
 }

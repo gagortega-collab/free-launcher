@@ -412,11 +412,11 @@ final class MarioSpeedometerView extends View {
     };
 
     private int tierForSpeed(float spd, int cur) {
-        if (spd >= 120f) return TIER_STAR;
-        if (spd >= 100f && (cur < TIER_STAR || spd < 117f)) return TIER_LEAF;
-        if (spd >= 80f  && (cur < TIER_LEAF || spd < 97f))  return TIER_FIRE;
-        if (spd >= 50f  && (cur < TIER_FIRE || spd < 77f))  return TIER_SUPER;
-        if (spd < 47f) return TIER_SMALL;
+        if (spd >= 130f) return TIER_STAR;
+        if (spd >= 85f && (cur < TIER_STAR || spd < 126f)) return TIER_LEAF;
+        if (spd >= 55f && (cur < TIER_LEAF || spd < 82f))  return TIER_FIRE;
+        if (spd >= 30f && (cur < TIER_FIRE || spd < 52f))  return TIER_SUPER;
+        if (spd < 27f) return TIER_SMALL;
         return cur;
     }
 
@@ -461,10 +461,10 @@ final class MarioSpeedometerView extends View {
             groundScroll += speedKmh * 2.6f * dt;
             if (marioX > w + 48f) marioX = -48f;
 
-            // Vuelo en Mario Hoja (100-119)
+            // Vuelo en Mario Hoja (85-129, despega desde 95 km/h)
             if (currentTier == TIER_LEAF) {
                 pMeterTimer += dt;
-                if (pMeterTimer >= 0.5f && speedKmh >= 104f) {
+                if (pMeterTimer >= 0.5f && speedKmh >= 95f) {
                     marioY = Math.min(56f, marioY + 46f * dt);
                 } else {
                     marioY = Math.max(0f, marioY - 38f * dt);

@@ -1639,6 +1639,7 @@ public class LiveMapView extends View {
                 else { drawOld(c, fm, fx, fy, lv, cx, cy, w, h, rot || tilted, 1f - t); fading = true; }
             }
             drawRoute(c, fx, fy, cx, cy, ts, n);
+            drawSpeedCams(c, fx, fy, cx, cy, ts, n);
             if (!Double.isNaN(pinLat)) drawPin(c, mapX(pinLon, fx, cx, ts, n), mapY(pinLat, fy, cy, ts, n), mapBr);
             // volviendo al carro: la flecha en su sitio del mapa, dentro del giro (apunta según el rumbo)
             if (bk > 0) {   // dentro del lienzo inclinado: ya va acostada, no se aplasta otra vez
@@ -2433,6 +2434,30 @@ public class LiveMapView extends View {
         c.drawCircle(dxS, dyS, 10 * s, destPin);
         destPin.setColor(Main.RED);
         c.drawCircle(dxS, dyS, 6.5f * s, destPin);
+    }
+
+    /** Dibuja las camaras de fotomultas cargadas (SpeedCams) en el area visible del mapa. */
+    private void drawSpeedCams(Canvas c, double fx, double fy, float cx, float cy, float ts, int n) {
+        java.util.List<SpeedCams.Cam> cams = SpeedCams.all();
+        if (cams == null || cams.isEmpty()) return;
+        SpeedCams.Alert active = SpeedCams.current();
+        String activeId = (active != null && active.cam != null && active.level != SpeedCams.NONE) ? active.cam.id : null;
+        int w = getWidth(), h = getHeight();
+        destPin.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < cams.size(); i++) {
+            SpeedCams.Cam cam = cams.get(i);
+            float kx = mapX(cam.lon, fx, cx, ts, n);
+            float ky = mapY(cam.lat, fy, cy, ts, n);
+            if (kx < -20 * s || kx > w + 20 * s || ky < -20 * s || ky > h + 20 * s) continue;
+            if (viewTilt && !inQuad(kx, ky, 8 * s)) continue;
+            boolean isHot = activeId != null && activeId.equals(cam.id);
+            float rOuter = (isHot ? 9.5f : 6.5f) * s;
+            float rInner = (isHot ? 6.5f : 4.2f) * s;
+            destPin.setColor(0xFFFFFFFF);
+            c.drawCircle(kx, ky, rOuter, destPin);
+            destPin.setColor(isHot && active.level == SpeedCams.RED ? 0xFFEF4444 : 0xFFF59E0B);
+            c.drawCircle(kx, ky, rInner, destPin);
+        }
     }
 
     // ── teselas ──

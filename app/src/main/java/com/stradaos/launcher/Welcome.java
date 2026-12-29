@@ -51,7 +51,7 @@ final class Welcome extends View {
     /** Solo pruebas: la animación queda quieta en ese instante (ms). */
     long freezeAt = -1;
 
-    private final String word = "StradaOS", greet;
+    private final String word = "Free Launcher", greet;
     private Bitmap src, logo;
     private long t0 = -1, outA = HOLD;
     private boolean impacted, ended;
@@ -94,19 +94,19 @@ final class Welcome extends View {
         if (w <= 0 || h <= 0) return;
         W = w; H = h;
         u = Math.min(w / 1024f, h / 600f);
-        ts = 124 * u;
+        ts = 92 * u;
         dimP.setTextSize(ts);
         wordW = dimP.measureText(word);
         if (wordW > W * 0.8f) { ts *= W * 0.8f / wordW; dimP.setTextSize(ts); wordW = dimP.measureText(word); }
         litP.setTextSize(ts); fullP.setTextSize(ts);
-        gs = 30 * u;
+        gs = 28 * u;
         gDimP.setTextSize(gs);
         float gw = gDimP.measureText(greet);
         if (gw > W * 0.9f) gs *= W * 0.9f / gw;
         gDimP.setTextSize(gs); gLitP.setTextSize(gs); gFullP.setTextSize(gs);
-        L = 96 * u;
-        // bloque centrado en la pantalla: logo, espacio, nombre y saludo (medidas desde la línea base del nombre)
-        float gap = 38 * u;
+        L = 210 * u;
+        // bloque centrado en la pantalla: logo protagonista, espacio, nombre y saludo (medidas desde la línea base del nombre)
+        float gap = 36 * u;
         float top = ts * 0.74f + gap + L;           // del renglón del nombre hacia arriba
         float bottom = ts * 0.62f + gs * 0.3f;      // hacia abajo, hasta el pie del saludo
         by = H / 2f + (top - bottom) / 2f;
@@ -206,7 +206,7 @@ final class Welcome extends View {
             c.drawRect(lx - rx, blockMid - ry, lx + rx, blockMid + ry, backP);
         }
         if (full > 0) {
-            float rx = Math.max(wordW * 0.85f, L * 2), ry = ts * 1.9f;
+            float rx = Math.max(wordW * 0.9f, L * 1.9f), ry = Math.max(ts * 2.2f, L * 1.3f);
             place(glowG, cx, blockMid, rx, ry);
             glowP.setAlpha(a(ga * full));
             c.drawRect(cx - rx, blockMid - ry, cx + rx, blockMid + ry, glowP);
