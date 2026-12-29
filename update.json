@@ -1,6 +1,6 @@
 {
-  "version": "2.58.0",
-  "notes": "# free-launcher 2.58.0\n\nVersión personal basada en StradaOS 2.58.0 para Mazda 3 BM/BN (1920x720):\n\n- Todos los temas desbloqueados y sin pruebas ni anuncios.\n- Tema Cristal estilo iOS Liquid Glass con foco para perilla HMI Commander.\n- Indicador animado de Pico y Placa (Colombia) por GPS con actualización desde GitHub.\n- Velocímetro interactivo de Super Mario Bros. 3 NES (escala 4x).\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.0",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.0/free-launcher-2.58.0.apk"
+  "version": "2.58.1",
+  "notes": "# free-launcher 2.58.1\n\nSoporte adaptable para celular/moto (ej. Lenovo Z5 horizontal 2246x1080) y Mazda 3 (1920x720):\n\n- Detección automática de pantalla compacta (<7.5\"): iconos, tipografía, píldora y velocímetro más grandes y legibles.\n- Margen seguro automático para notch (DisplayCutout).\n- Panel del reproductor con proporción armónica y centrado verticalmente en pantallas altas.\n- Perfil Carro / Moto independiente en Pico y Placa (reglas moto en pico_y_placa.json v2, incluyendo primer dígito en Medellín).\n- Opción de pulso luminoso estático (modo ahorro para moto).\n- MarioSpeedometerView con escala entera dinámica responsive.\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.1",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.1/free-launcher-2.58.1.apk"
 }

@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updated": "2026-12-27",
+  "version": 2,
+  "updated": "2026-12-29",
   "holidays": [
     "2026-12-25",
     "2027-01-01",
@@ -39,13 +39,18 @@
         "start": "12:00",
         "end": "20:00"
       },
-      "note": "Decreto 652 de 2025. Levantado el 31 de dic de 2026. Regional en retornos."
+      "note": "Decreto 652 de 2025. Levantado el 31 de dic de 2026. Regional en retornos.",
+      "moto": {
+        "mode": "none",
+        "note": "Motos exentas de pico y placa en Bogotá."
+      }
     },
     "medellin": {
       "name": "Medellín",
       "code": "MDE",
       "aliases": ["Medellín", "Medellin", "Envigado", "Itagüí", "Itagui", "Bello", "Sabaneta", "La Estrella", "Caldas", "Copacabana", "Girardota", "Barbosa"],
       "mode": "weekday",
+      "digitPosition": "last",
       "weekday": {
         "1": [5, 8],
         "2": [1, 4],
@@ -54,7 +59,20 @@
         "5": [7, 9]
       },
       "hours": [["05:00", "20:00"]],
-      "note": "Rotación 2.º semestre 2026 (Valle de Aburrá). Vías principales exentas (Río, Las Palmas)."
+      "note": "Rotación 2.º semestre 2026 (Valle de Aburrá). Vías principales exentas (Río, Las Palmas).",
+      "moto": {
+        "mode": "weekday",
+        "digitPosition": "first",
+        "weekday": {
+          "1": [5, 8],
+          "2": [1, 4],
+          "3": [0, 2],
+          "4": [3, 6],
+          "5": [7, 9]
+        },
+        "hours": [["05:00", "20:00"]],
+        "note": "Motos 2T y 4T (Valle de Aburrá): aplica con el PRIMER dígito numérico de la placa."
+      }
     },
     "cali": {
       "name": "Cali",
@@ -70,7 +88,11 @@
       },
       "hours": [["06:00", "19:00"]],
       "validUntil": "2026-12-31",
-      "note": "Decreto 0814 de 2026. Rotación vigente hasta el 31 de diciembre de 2026."
+      "note": "Decreto 0814 de 2026. Rotación vigente hasta el 31 de diciembre de 2026.",
+      "moto": {
+        "mode": "none",
+        "note": "Motos exentas de pico y placa en Cali."
+      }
     },
     "bucaramanga": {
       "name": "Bucaramanga",
@@ -86,7 +108,20 @@
       },
       "hours": [["06:00", "20:00"]],
       "suspendedFrom": "2026-12-28",
-      "note": "Resolución 804 de 2026. Suspensión temporal para particulares desde el 28 de dic de 2026."
+      "note": "Resolución 804 de 2026. Suspensión temporal para particulares desde el 28 de dic de 2026.",
+      "moto": {
+        "mode": "weekday",
+        "digitPosition": "last",
+        "weekday": {
+          "1": [7, 8],
+          "2": [9, 0],
+          "3": [1, 2],
+          "4": [3, 4],
+          "5": [5, 6]
+        },
+        "hours": [["06:00", "20:00"]],
+        "note": "Motos: aplica según último dígito y resolución vigente DTB."
+      }
     },
     "cartagena": {
       "name": "Cartagena",
@@ -109,7 +144,28 @@
           "note": "Temporada alta 24 horas (6:00 a.m. - 6:00 a.m.) hasta el 22 de ene de 2027."
         }
       ],
-      "note": "Particulares y motos. Rotación desde 5 de oct de 2026."
+      "note": "Particulares y motos. Rotación desde 5 de oct de 2026.",
+      "moto": {
+        "mode": "weekday",
+        "digitPosition": "last",
+        "weekday": {
+          "1": [1, 2],
+          "2": [3, 4],
+          "3": [5, 6],
+          "4": [7, 8],
+          "5": [9, 0]
+        },
+        "hours": [["07:00", "09:00"], ["18:00", "20:00"]],
+        "specialPeriods": [
+          {
+            "from": "2026-12-11",
+            "to": "2027-01-22",
+            "hours": [["00:00", "23:59"]],
+            "note": "Temporada alta 24 horas (6:00 a.m. - 6:00 a.m.) hasta el 22 de ene de 2027."
+          }
+        ],
+        "note": "Motos: misma rotación que particulares desde 5 de oct de 2026."
+      }
     },
     "barranquilla": {
       "name": "Barranquilla",
@@ -117,7 +173,11 @@
       "aliases": ["Barranquilla"],
       "mode": "none",
       "hours": [],
-      "note": "Decreto 0450 de 2025: sin pico y placa permanente para particulares."
+      "note": "Decreto 0450 de 2025: sin pico y placa permanente para particulares.",
+      "moto": {
+        "mode": "none",
+        "note": "Sin pico y placa permanente para motos."
+      }
     },
     "manizales": {
       "name": "Manizales",
@@ -125,7 +185,11 @@
       "aliases": ["Manizales"],
       "mode": "none",
       "hours": [],
-      "note": "Medida temporal por obras finalizada el 30 de noviembre de 2026."
+      "note": "Medida temporal por obras finalizada el 30 de noviembre de 2026.",
+      "moto": {
+        "mode": "none",
+        "note": "Motos exentas en Manizales."
+      }
     }
   }
 }

@@ -251,6 +251,15 @@ final class Cristal {
 
         void setPulseColor(int rgb, long halfPeriodMs) {
             int clean = rgb & 0x00FFFFFF;
+            if (halfPeriodMs <= 0) {
+                pulseRgb = clean;
+                if (pulseAnim != null) { pulseAnim.cancel(); pulseAnim = null; }
+                pPulse.setStyle(Paint.Style.STROKE);
+                pPulse.setStrokeWidth(Math.max(2f, 2.4f * s));
+                pulsePhase = 0.85f;
+                invalidate();
+                return;
+            }
             if (clean == pulseRgb && pulseAnim != null && pulseAnim.isRunning()) return;
             pulseRgb = clean;
             if (pulseAnim != null) { pulseAnim.cancel(); pulseAnim = null; }

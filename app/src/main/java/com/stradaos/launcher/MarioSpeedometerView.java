@@ -24,9 +24,18 @@ import java.util.HashMap;
  * Renderizado pixel-art a escala 4x entero (Nearest Neighbor) sin asignaciones en onDraw().
  */
 final class MarioSpeedometerView extends View {
-    private static final int SCALE = 4;
-    private static final int GROUND_H = 16;          // 4 px NES * 4 = 16 px reales
-    private static final int BLOCK_SIZE = 16 * SCALE; // 64 px
+    private int scale = 4;
+    private int groundH = 16;          // 4 px NES * scale
+    private int blockSize = 64;        // 16 px NES * scale
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        if (w <= 0 || h <= 0) return;
+        int ns = Math.max(2, Math.min(4, Math.min(w / 115, h / 72)));
+        scale = ns;
+        groundH = 4 * scale;
+        blockSize = 16 * scale;
+    }
 
     // Estados (tiers) de transformacion
     private static final int TIER_SMALL = 0;
@@ -217,7 +226,7 @@ final class MarioSpeedometerView extends View {
     private static Bitmap scaledCanvasBmp(int wNes, int hNes, int[] pxData) {
         Bitmap raw = Bitmap.createBitmap(wNes, hNes, Bitmap.Config.ARGB_8888);
         raw.setPixels(pxData, 0, wNes, 0, 0, wNes, hNes);
-        Bitmap out = Bitmap.createScaledBitmap(raw, wNes * SCALE, hNes * SCALE, false);
+        Bitmap out = Bitmap.createScaledBitmap(raw, wNes * 4, hNes * 4, false);
         if (out != raw) raw.recycle();
         return out;
     }
@@ -247,7 +256,7 @@ final class MarioSpeedometerView extends View {
             pt.setColor(0xFF000000);
             c.drawRect(5, 3, 11, 5, pt); c.drawRect(9, 5, 11, 8, pt);
             c.drawRect(7, 7, 9, 10, pt); c.drawRect(7, 11, 9, 13, pt);
-            qBlockBmp[f] = Bitmap.createScaledBitmap(b, BLOCK_SIZE, BLOCK_SIZE, false);
+            qBlockBmp[f] = Bitmap.createScaledBitmap(b, 64, 64, false);
             b.recycle();
         }
         Bitmap eb = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
@@ -256,7 +265,7 @@ final class MarioSpeedometerView extends View {
         ep.setColor(0xFF000000); ec.drawRect(0, 0, 16, 16, ep);
         ep.setColor(0xFF885020); ec.drawRect(1, 1, 15, 15, ep);
         ep.setColor(0xFF502808); ec.drawRect(2, 2, 14, 14, ep);
-        emptyBlockBmp = Bitmap.createScaledBitmap(eb, BLOCK_SIZE, BLOCK_SIZE, false);
+        emptyBlockBmp = Bitmap.createScaledBitmap(eb, 64, 64, false);
         eb.recycle();
     }
 
@@ -318,7 +327,7 @@ final class MarioSpeedometerView extends View {
         p.setColor(0xFFD82800); c.drawRect(1, 1, 7, 7, p);
         p.setColor(0xFFFCA044); c.drawRect(2, 2, 6, 6, p);
         p.setColor(0xFFFFFFFF); c.drawRect(2, 2, 4, 4, p);
-        Bitmap baseFb = Bitmap.createScaledBitmap(fb0, 8 * SCALE, 8 * SCALE, false); fb0.recycle();
+        Bitmap baseFb = Bitmap.createScaledBitmap(fb0, 32, 32, false); fb0.recycle();
         android.graphics.Matrix mx = new android.graphics.Matrix();
         for (int i = 0; i < 4; i++) {
             mx.setRotate(i * 90f, 16f, 16f);
@@ -334,7 +343,7 @@ final class MarioSpeedometerView extends View {
             int r = radii[i];
             pp.setColor(0xFF000000); pc.drawRect(12 - r, 12 - r, 12 + r, 12 + r, pp);
             pp.setColor(0xFFFFFFFF); pc.drawRect(13 - r, 13 - r, 11 + r, 11 + r, pp);
-            poofBmp[i] = Bitmap.createScaledBitmap(pf, 24 * SCALE, 24 * SCALE, false);
+            poofBmp[i] = Bitmap.createScaledBitmap(pf, 96, 96, false);
             pf.recycle();
         }
 
@@ -343,7 +352,7 @@ final class MarioSpeedometerView extends View {
         Canvas sc = new Canvas(sp); Paint spt = new Paint();
         spt.setColor(0xFFFCA044); sc.drawRect(1, 0, 3, 4, spt); sc.drawRect(0, 1, 4, 3, spt);
         spt.setColor(0xFFFFFFFF); sc.drawRect(1, 1, 3, 3, spt);
-        sparkleBmp = Bitmap.createScaledBitmap(sp, 4 * SCALE, 4 * SCALE, false); sp.recycle();
+        sparkleBmp = Bitmap.createScaledBitmap(sp, 16, 16, false); sp.recycle();
     }
 
     /** Actualiza la velocidad actual desde GPS/OBD (seguro desde cualquier hilo). */
@@ -519,8 +528,8 @@ final class MarioSpeedometerView extends View {
         seqItemTier = tier;
         seqTimer = 0f;
         blockUsed = false;
-        blockY = 124f; // 124 px encima del suelo (top en y=96 en lienzo 300px)
-        blockX = Math.max(120f, Math.min(w - 110f, 270f));
+        blockY = Math.round(blockSize * 1.94f);
+        blockX = Math.max(blockSize, Math.min(w - blockSize * 1.4f, w * 0.59f));
         blockBounceTimer = 0f;
         marioY = 0f;
         marioVy = 0f;
@@ -545,7 +554,7 @@ final class MarioSpeedometerView extends View {
             // Fase 1b: Salto y golpe exacto a la base del bloque
             marioVy -= 1550f * dt;
             marioY += marioVy * dt;
-            float mH = (currentTier == TIER_SMALL ? 15 : 27) * SCALE;
+            float mH = (currentTier == TIER_SMALL ? 15 : 27) * scale;
             if (marioVy > 0 && marioY + mH >= blockY) {
                 marioY = Math.max(0f, blockY - mH);
                 marioVy = -140f;
@@ -566,7 +575,7 @@ final class MarioSpeedometerView extends View {
             }
             seqTimer += dt;
             itemEmerge = Math.min(1f, seqTimer / 0.4f);
-            itemY = blockY + itemEmerge * BLOCK_SIZE;
+            itemY = blockY + itemEmerge * blockSize;
             if (itemEmerge >= 1f) {
                 seqTimer = 0f;
                 if (seqItemTier == TIER_SUPER) { itemVx = 105f; itemVy = 0f; }
@@ -584,7 +593,7 @@ final class MarioSpeedometerView extends View {
             }
             if (seqItemTier == TIER_SUPER) {
                 itemX += itemVx * dt;
-                boolean onBlockTop = Math.abs(itemX - blockX) < 42f && itemY >= blockY + BLOCK_SIZE - 4f;
+                boolean onBlockTop = Math.abs(itemX - blockX) < blockSize * 0.65f && itemY >= blockY + blockSize - 4f;
                 if (!onBlockTop && itemY > 0f) {
                     itemVy -= 1350f * dt;
                     itemY = Math.max(0f, itemY + itemVy * dt);
@@ -616,9 +625,9 @@ final class MarioSpeedometerView extends View {
                 marioX += (itemX - marioX) * Math.min(1f, dt * 5f);
             }
 
-            float mH = (currentTier == TIER_SMALL ? 15 : 27) * SCALE;
-            boolean hit = Math.abs(marioX - itemX) < 56f
-                && marioY < itemY + 56f && (marioY + mH) > itemY;
+            float mH = (currentTier == TIER_SMALL ? 15 : 27) * scale;
+            boolean hit = Math.abs(marioX - itemX) < blockSize * 0.88f
+                && marioY < itemY + blockSize * 0.88f && (marioY + mH) > itemY;
             seqTimer += dt;
             if (hit || seqTimer > 3.5f) {
                 seqPhase = SEQ_TRANSFORM_FREEZE;
@@ -681,23 +690,25 @@ final class MarioSpeedometerView extends View {
         if (!ready) return;
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-        int groundY = h - GROUND_H;
+        int groundY = h - groundH;
 
         // 1. Suelo NES repetible con scroll horizontal
         if (groundBmp != null) {
-            int gw = groundBmp.getWidth();
+            int gw = 8 * scale;
             int off = ((int) groundScroll) % gw;
             if (off < 0) off += gw;
+            srcRect.set(0, 0, groundBmp.getWidth(), groundBmp.getHeight());
             for (int x = -off; x < w; x += gw) {
-                canvas.drawBitmap(groundBmp, x, groundY, nearestPaint);
+                dstRect.set(x, groundY, x + gw, groundY + groundH);
+                canvas.drawBitmap(groundBmp, srcRect, dstRect, nearestPaint);
             }
         }
 
         // 2. Secuencia Bloque '?' y Power-Up
         if (seqPhase != SEQ_NONE) {
-            float bounceOff = blockBounceTimer > 0f ? (float) Math.sin((blockBounceTimer / 0.15f) * Math.PI) * 16f : 0f;
-            float byScreen = groundY - blockY - BLOCK_SIZE - bounceOff;
-            float bxScreen = blockX - BLOCK_SIZE / 2f;
+            float bounceOff = blockBounceTimer > 0f ? (float) Math.sin((blockBounceTimer / 0.15f) * Math.PI) * (4 * scale) : 0f;
+            float byScreen = groundY - blockY - blockSize - bounceOff;
+            float bxScreen = blockX - blockSize / 2f;
 
             if (seqPhase == SEQ_ITEM_EMERGE || seqPhase == SEQ_ITEM_ACTIVE) {
                 Bitmap itemBmp = seqItemTier == TIER_SUPER ? mushroomBmp
@@ -705,33 +716,47 @@ final class MarioSpeedometerView extends View {
                     : seqItemTier == TIER_LEAF ? leafBmp
                     : ((blockAnimIdx & 1) == 0 ? starBmp : starBmpAlt);
                 if (itemBmp != null) {
-                    float ix = itemX - BLOCK_SIZE / 2f;
-                    float iy = groundY - itemY - BLOCK_SIZE;
+                    float ix = itemX - blockSize / 2f;
+                    float iy = groundY - itemY - blockSize;
+                    srcRect.set(0, 0, itemBmp.getWidth(), itemBmp.getHeight());
+                    dstRect.set(Math.round(ix), Math.round(iy), Math.round(ix + blockSize), Math.round(iy + blockSize));
                     if (seqPhase == SEQ_ITEM_EMERGE) {
                         canvas.save();
-                        canvas.clipRect(ix, 0, ix + BLOCK_SIZE, byScreen);
-                        canvas.drawBitmap(itemBmp, ix, iy, nearestPaint);
+                        canvas.clipRect(ix, 0, ix + blockSize, byScreen);
+                        canvas.drawBitmap(itemBmp, srcRect, dstRect, nearestPaint);
                         canvas.restore();
                     } else {
-                        canvas.drawBitmap(itemBmp, ix, iy, nearestPaint);
+                        canvas.drawBitmap(itemBmp, srcRect, dstRect, nearestPaint);
                     }
                 }
             }
             if (seqPhase != SEQ_TRANSFORM_FREEZE) {
                 Bitmap blk = blockUsed ? emptyBlockBmp : qBlockBmp[blockAnimIdx];
-                if (blk != null) canvas.drawBitmap(blk, bxScreen, byScreen, nearestPaint);
+                if (blk != null) {
+                    srcRect.set(0, 0, blk.getWidth(), blk.getHeight());
+                    dstRect.set(Math.round(bxScreen), Math.round(byScreen), Math.round(bxScreen + blockSize), Math.round(byScreen + blockSize));
+                    canvas.drawBitmap(blk, srcRect, dstRect, nearestPaint);
+                }
             }
         }
 
         // 3. Chispas estrella y bolas de fuego
         if (sparkleBmp != null) {
+            int ss = 4 * scale;
+            srcRect.set(0, 0, sparkleBmp.getWidth(), sparkleBmp.getHeight());
             for (Sparkle sp : sparkles) {
-                if (sp.active) canvas.drawBitmap(sparkleBmp, sp.x, groundY - sp.y, nearestPaint);
+                if (sp.active) {
+                    dstRect.set(Math.round(sp.x), Math.round(groundY - sp.y), Math.round(sp.x + ss), Math.round(groundY - sp.y + ss));
+                    canvas.drawBitmap(sparkleBmp, srcRect, dstRect, nearestPaint);
+                }
             }
         }
+        int fs = 8 * scale;
         for (Fireball fb : fireballs) {
             if (fb.active && fireballBmp[fb.rot] != null) {
-                canvas.drawBitmap(fireballBmp[fb.rot], fb.x, groundY - fb.y - 32f, nearestPaint);
+                srcRect.set(0, 0, fireballBmp[fb.rot].getWidth(), fireballBmp[fb.rot].getHeight());
+                dstRect.set(Math.round(fb.x), Math.round(groundY - fb.y - fs), Math.round(fb.x + fs), Math.round(groundY - fb.y));
+                canvas.drawBitmap(fireballBmp[fb.rot], srcRect, dstRect, nearestPaint);
             }
         }
 
@@ -747,7 +772,7 @@ final class MarioSpeedometerView extends View {
         Frame f = frames.get(key);
         if (f != null && sheet != null) {
             srcRect.set(f.x, f.y, f.x + f.w, f.y + f.h);
-            dstRect.set(-f.pivotX * SCALE, -f.pivotY * SCALE, (f.w - f.pivotX) * SCALE, (f.h - f.pivotY) * SCALE);
+            dstRect.set(-f.pivotX * scale, -f.pivotY * scale, (f.w - f.pivotX) * scale, (f.h - f.pivotY) * scale);
             canvas.save();
             canvas.translate(marioX, groundY - marioY);
             canvas.scale(-1f, 1f); // Orienta hacia la derecha (->)
@@ -759,7 +784,12 @@ final class MarioSpeedometerView extends View {
         if (poofTimer > 0f) {
             int pfIdx = Math.min(2, (int) ((1f - poofTimer / 0.35f) * 3f));
             Bitmap pf = poofBmp[Math.max(0, pfIdx)];
-            if (pf != null) canvas.drawBitmap(pf, marioX - pf.getWidth() / 2f, groundY - marioY - pf.getHeight() * 0.7f, nearestPaint);
+            if (pf != null) {
+                int ps = 24 * scale;
+                srcRect.set(0, 0, pf.getWidth(), pf.getHeight());
+                dstRect.set(Math.round(marioX - ps / 2f), Math.round(groundY - marioY - ps * 0.7f), Math.round(marioX + ps / 2f), Math.round(groundY - marioY + ps * 0.3f));
+                canvas.drawBitmap(pf, srcRect, dstRect, nearestPaint);
+            }
         }
     }
 

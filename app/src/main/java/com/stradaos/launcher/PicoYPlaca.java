@@ -35,15 +35,27 @@ final class PicoYPlaca {
         final String detail;
         final String todayDigits;
         final int digit;
+        final boolean moto;
+        final String digitPos;
 
-        Result(int state, String label, String cityName, String detail, String todayDigits, int digit) {
+        Result(int state, String label, String cityName, String detail, String todayDigits, int digit, boolean moto, String digitPos) {
             this.state = state;
             this.label = label;
             this.cityName = cityName;
             this.detail = detail;
             this.todayDigits = todayDigits;
             this.digit = digit;
+            this.moto = moto;
+            this.digitPos = digitPos;
         }
+    }
+
+    static boolean isMoto(Context c) {
+        return "moto".equals(p(c).getString("pp_vehicle", "car"));
+    }
+
+    static void setMoto(Context c, boolean moto) {
+        p(c).edit().putString("pp_vehicle", moto ? "moto" : "car").apply();
     }
 
     static String[] cityKeys(Context c) {
@@ -78,11 +90,13 @@ final class PicoYPlaca {
     }
 
     static int digit(Context c) {
-        return Math.max(0, Math.min(9, p(c).getInt("pp_digit", 6)));
+        String key = isMoto(c) ? "pp_moto_digit" : "pp_digit";
+        return Math.max(0, Math.min(9, p(c).getInt(key, 6)));
     }
 
     static void setDigit(Context c, int d) {
-        p(c).edit().putInt("pp_digit", Math.max(0, Math.min(9, d))).apply();
+        String key = isMoto(c) ? "pp_moto_digit" : "pp_digit";
+        p(c).edit().putInt(key, Math.max(0, Math.min(9, d))).apply();
     }
 
     static String cityKey(Context c) {
@@ -224,17 +238,21 @@ final class PicoYPlaca {
     }
 
     static Result evaluate(Context c) {
+        boolean moto = isMoto(c);
         int dig = digit(c);
         JSONObject root = loadJson(c);
-        if (root == null) return new Result(OK, "Sin pico y placa", "Colombia", "Sin datos locales", "Ninguno", dig);
+        if (root == null) return new Result(OK, "Sin pico y placa", "Colombia", "Sin datos locales", "Ninguno", dig, moto, "último");
         JSONObject cities = root.optJSONObject("cities");
         String key = cityKey(c);
         JSONObject city = cities == null ? null : cities.optJSONObject(key);
         if (city == null && cities != null) city = cities.optJSONObject("bogota");
-        if (city == null) return new Result(OK, "Sin pico y placa", "Colombia", "", "Ninguno", dig);
+        if (city == null) return new Result(OK, "Sin pico y placa", "Colombia", "", "Ninguno", dig, moto, "último");
 
         String cityName = city.optString("name", key);
-        String detail = city.optString("note", "");
+        JSONObject rule = moto && city.has("moto") ? city.optJSONObject("moto") : city;
+        if (rule == null) rule = city;
+        String digitPos = "first".equals(rule.optString("digitPosition", "last")) ? "primer" : "último";
+        String detail = rule.optString("note", city.optString("note", ""));
 
         Calendar cal = Calendar.getInstance();
         int y = cal.get(Calendar.YEAR), m = cal.get(Calendar.MONTH) + 1, d = cal.get(Calendar.DAY_OF_MONTH);
@@ -242,8 +260,8 @@ final class PicoYPlaca {
         String dateStr = String.format(Locale.US, "%04d-%02d-%02d", y, m, d);
         String timeStr = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE));
 
-        // 1. Pico y Placa Regional (Bogota)
-        JSONObject reg = city.optJSONObject("regional");
+        // 1. Pico y Placa Regional (Bogota, solo carros)
+        JSONObject reg = moto ? null : city.optJSONObject("regional");
         if (reg != null && containsStr(reg.optJSONArray("dates"), dateStr)) {
             boolean even = (dig % 2) == 0;
             JSONArray win = reg.optJSONArray(even ? "evenWindow" : "oddWindow");
@@ -256,41 +274,41 @@ final class PicoYPlaca {
             String todayInfo = "Regional (" + rStart + " - " + rEnd + ")";
             if (timeStr.compareTo(rStart) >= 0 && timeStr.compareTo(rEnd) <= 0) {
                 if (timeStr.compareTo(w0) >= 0 && timeStr.compareTo(w1) <= 0) {
-                    return new Result(OK, "Sin pico y placa", cityName, regDetail, todayInfo, dig);
+                    return new Result(OK, "Sin pico y placa", cityName, regDetail, todayInfo, dig, moto, digitPos);
                 }
-                return new Result(BAN, "Con pico y placa", cityName, regDetail, todayInfo, dig);
+                return new Result(BAN, "Con pico y placa", cityName, regDetail, todayInfo, dig, moto, digitPos);
             } else if (timeStr.compareTo(banStart) < 0) {
-                return new Result(WARN, "Pico y placa desde las " + banStart + " h", cityName, regDetail, todayInfo, dig);
+                return new Result(WARN, "Pico y placa desde las " + banStart + " h", cityName, regDetail, todayInfo, dig, moto, digitPos);
             }
-            return new Result(OK, "Sin pico y placa", cityName, regDetail, todayInfo, dig);
+            return new Result(OK, "Sin pico y placa", cityName, regDetail, todayInfo, dig, moto, digitPos);
         }
 
         // 2. Excepciones, suspensiones, festivos y fines de semana
-        String mode = city.optString("mode", "none");
-        String susp = city.optString("suspendedFrom", "");
+        String mode = rule.optString("mode", "none");
+        String susp = rule.optString("suspendedFrom", "");
         boolean holiday = containsStr(root.optJSONArray("holidays"), dateStr);
-        boolean exempt = containsStr(city.optJSONArray("exemptDates"), dateStr);
+        boolean exempt = containsStr(rule.optJSONArray("exemptDates"), dateStr);
         if ("none".equals(mode) || exempt || (susp.length() > 0 && dateStr.compareTo(susp) >= 0)
                 || holiday || dow == Calendar.SUNDAY || dow == Calendar.SATURDAY) {
-            return new Result(OK, "Sin pico y placa", cityName, detail, "Ninguno hoy", dig);
+            return new Result(OK, "Sin pico y placa", cityName, detail, "Ninguno hoy", dig, moto, digitPos);
         }
 
         // 3. Digitos restringidos
         JSONArray todayArr = null;
         if ("parity".equals(mode)) {
-            todayArr = city.optJSONArray((d % 2 == 0) ? "evenRestricted" : "oddRestricted");
+            todayArr = rule.optJSONArray((d % 2 == 0) ? "evenRestricted" : "oddRestricted");
         } else if ("weekday".equals(mode)) {
             int wd = dow - 1; // 1=Lun .. 5=Vie
-            JSONObject wObj = city.optJSONObject("weekday");
+            JSONObject wObj = rule.optJSONObject("weekday");
             if (wObj != null) todayArr = wObj.optJSONArray(String.valueOf(wd));
         }
         String todayStr = joinInts(todayArr);
         boolean restricted = containsInt(todayArr, dig);
-        if (!restricted) return new Result(OK, "Sin pico y placa", cityName, detail, todayStr, dig);
+        if (!restricted) return new Result(OK, "Sin pico y placa", cityName, detail, todayStr, dig, moto, digitPos);
 
         // 4. Horarios (o periodo especial 24h)
-        JSONArray hours = city.optJSONArray("hours");
-        JSONArray special = city.optJSONArray("specialPeriods");
+        JSONArray hours = rule.optJSONArray("hours");
+        JSONArray special = rule.optJSONArray("specialPeriods");
         if (special != null) {
             for (int i = 0; i < special.length(); i++) {
                 JSONObject sp = special.optJSONObject(i);
@@ -302,7 +320,7 @@ final class PicoYPlaca {
                 }
             }
         }
-        if (hours == null || hours.length() == 0) return new Result(OK, "Sin pico y placa", cityName, detail, todayStr, dig);
+        if (hours == null || hours.length() == 0) return new Result(OK, "Sin pico y placa", cityName, detail, todayStr, dig, moto, digitPos);
 
         String nextStart = null;
         for (int i = 0; i < hours.length(); i++) {
@@ -310,16 +328,16 @@ final class PicoYPlaca {
             if (span == null || span.length() < 2) continue;
             String a = span.optString(0), z = span.optString(1);
             if (timeStr.compareTo(a) >= 0 && timeStr.compareTo(z) <= 0) {
-                return new Result(BAN, "Con pico y placa", cityName, detail, todayStr, dig);
+                return new Result(BAN, "Con pico y placa", cityName, detail, todayStr, dig, moto, digitPos);
             }
             if (timeStr.compareTo(a) < 0 && (nextStart == null || a.compareTo(nextStart) < 0)) {
                 nextStart = a;
             }
         }
         if (nextStart != null) {
-            return new Result(WARN, "Pico y placa desde las " + nextStart + " h", cityName, detail, todayStr, dig);
+            return new Result(WARN, "Pico y placa desde las " + nextStart + " h", cityName, detail, todayStr, dig, moto, digitPos);
         }
-        return new Result(OK, "Sin pico y placa", cityName, detail, todayStr, dig);
+        return new Result(OK, "Sin pico y placa", cityName, detail, todayStr, dig, moto, digitPos);
     }
 
     private static String joinInts(JSONArray arr) {

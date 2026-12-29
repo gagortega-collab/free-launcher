@@ -7833,18 +7833,19 @@ public class Main extends Activity {
             crNavW = 340;
             crCtlY = Math.max(190, (crPY - crStripH - CR_M) - 3 * 54 - 20);
         } else {
+            boolean mob = crMotoScale();
             crDockY = CR_M; crDockH = H - 2 * CR_M;
-            crRailX = 10 + tabL; crRailW = 66;
-            crPW = 330 + Math.min(18, ex * 0.1f);   // más ancho, la carátula ya no llenaría la tarjeta
-            crPH = H - 2 * CR_M;
-            crPY = CR_M;
+            crRailX = 10 + tabL + cutoutInset(true); crRailW = mob ? 82 : 66;
+            crPW = mob ? 306 : (330 + Math.min(18, ex * 0.1f));   // más ancho, la carátula ya no llenaría la tarjeta
+            crPH = mob ? Math.min(H - 2 * CR_M, crPW * 1.18f) : (H - 2 * CR_M);
+            crPY = (H - crPH) / 2f;
             crPX0 = crRailX + crRailW + 10;
-            crPX1 = W0 - CR_M - tabR - crPW;
-            crStripW = 380; crStripH = 74;
+            crPX1 = W0 - CR_M - tabR - cutoutInset(false) - crPW;
+            crStripW = mob ? 420 : 380; crStripH = mob ? 88 : 74;
             crHW = 52; crHH = 156;
-            crEdgeL = crPX0; crEdgeR = W0 - CR_M - tabR;
-            crNavW = 262;
-            crCtlY = H - 270;
+            crEdgeL = crPX0; crEdgeR = W0 - CR_M - tabR - cutoutInset(false);
+            crNavW = mob ? 310 : 262;
+            crCtlY = H - (mob ? 300 : 270);
         }
         mapX = 0; mapY = 0; mapW = W0; mapH = H;
         cardH = mapH; rowY = 0; insL = insR = 0;
@@ -7894,7 +7895,7 @@ public class Main extends Activity {
         if (crMario != null) {
             float topY = (p[10] + (crObdBox != null ? (crStripOn() ? -8 - 38 : crStripH - 38) : 0)) * s;
             crMario.setTranslationX(p[9] * s);
-            crMario.setTranslationY(topY - 300);
+            crMario.setTranslationY(topY - crMarioH);
         }
         if (liveMap != null) {
             liveMap.setPads(p[11] * s, p[12] * s, vertical ? p[13] * s : 0);
@@ -8117,8 +8118,9 @@ public class Main extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         int n = 0;
-        TextView pp = crTv("", 12.5f, false, true);
-        pp.setPadding((int) (10 * s), (int) (4 * s), (int) (10 * s), (int) (4 * s));
+        boolean mob = crMotoScale();
+        TextView pp = crTv("", mob ? 15f : 12.5f, false, true);
+        pp.setPadding((int) ((mob ? 13 : 10) * s), (int) ((mob ? 6 : 4) * s), (int) ((mob ? 13 : 10) * s), (int) ((mob ? 6 : 4) * s));
         pp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showPicoYPlacaDialog(); } });
         crPpTv = pp;
         row.addView(pp, new LinearLayout.LayoutParams(-2, -2));
@@ -8128,9 +8130,9 @@ public class Main extends Activity {
             LinearLayout w = new LinearLayout(this);
             w.setGravity(Gravity.CENTER);
             crWxIc = new Faro.Icon(this, Faro.I_CLOUD, Cristal.text(LIGHT));
-            crWxIc.setStroke(1.9f);
-            w.addView(crWxIc, new LinearLayout.LayoutParams((int) (22 * s), (int) (22 * s)));
-            crWxTv = crTv("--°", 16, false, true);
+            crWxIc.setStroke(mob ? 2.1f : 1.9f);
+            w.addView(crWxIc, new LinearLayout.LayoutParams((int) ((mob ? 26 : 22) * s), (int) ((mob ? 26 : 22) * s)));
+            crWxTv = crTv("--°", mob ? 19f : 16f, false, true);
             crWxTv.setPadding((int) (8 * s), 0, 0, 0);
             w.addView(crWxTv);
             row.addView(w, new LinearLayout.LayoutParams((int) (84 * s), -1));
@@ -8162,7 +8164,7 @@ public class Main extends Activity {
         row.setPadding((int) (8 * s), 0, (int) (8 * s), 0);
         g.addView(row, new FrameLayout.LayoutParams(-1, -1));
         if (!wx && n == 0 && crPpW == 0) { crPillW = 0; g.setVisibility(View.GONE); }
-        place(board, g, 0, vertical ? 16 : CR_M, Math.max(1, crPillW), 44);
+        place(board, g, 0, vertical ? 16 : CR_M, Math.max(1, crPillW), mob ? 54 : 44);
     }
 
     private LinearLayout crPillSt;
@@ -8184,10 +8186,38 @@ public class Main extends Activity {
         if (crAnim == null || !crAnim.isRunning()) crApply(crPlaces(crRight(), crHid));
     }};
 
+    /** Escala grande legible para pantallas pequeñas (<7.5", ej. Lenovo Z5) o perfil Moto. */
+    private boolean crMotoScale() {
+        if (PicoYPlaca.isMoto(this)) return true;
+        try {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            double wi = dm.widthPixels / Math.max(1f, dm.xdpi);
+            double hi = dm.heightPixels / Math.max(1f, dm.ydpi);
+            return Math.hypot(wi, hi) < 7.5;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private float cutoutInset(boolean left) {
+        if (SDK < 28) return 0f;
+        try {
+            android.view.WindowInsets wi = getWindow().getDecorView().getRootWindowInsets();
+            android.view.DisplayCutout dc = wi == null ? null : wi.getDisplayCutout();
+            if (dc == null) return 0f;
+            int px = left ? dc.getSafeInsetLeft() : dc.getSafeInsetRight();
+            return px > 0 && s > 0 ? px / s : 0f;
+        } catch (Throwable ignored) { return 0f; }
+    }
+
+    private int crMarioH = 300;
+
     private void updatePicoYPlacaUi() {
         if (crPpTv == null || crPill == null) return;
         PicoYPlaca.Result r = PicoYPlaca.evaluate(this);
-        crPpTv.setText(r.label);
+        String shown = r.label;
+        if (vertical && shown.startsWith("Pico y placa desde las ")) {
+            shown = shown.replace("Pico y placa desde las ", "P&P ");
+        }
+        crPpTv.setText(shown);
         int bgCol, fgCol, pulseRgb;
         long pulseMs;
         if (r.state == PicoYPlaca.BAN) {
@@ -8199,35 +8229,58 @@ public class Main extends Activity {
         }
         crPpTv.setTextColor(fgCol);
         crPpTv.setBackground(round(bgCol, 14));
-        if (crPill instanceof Cristal.Glass) ((Cristal.Glass) crPill).setPulseColor(pulseRgb, pulseMs);
-        crPpW = (crPpTv.getPaint().measureText(r.label) / s) + 26f;
+        boolean pulseOn = prefs.getBoolean("cr_pulse_on", true);
+        if (crPill instanceof Cristal.Glass) ((Cristal.Glass) crPill).setPulseColor(pulseRgb, pulseOn ? pulseMs : 0);
+        crPpW = (crPpTv.getPaint().measureText(shown) / s) + 26f;
         h.post(crPillFit);
     }
 
     private void showPicoYPlacaDialog() {
         final PicoYPlaca.Result r = PicoYPlaca.evaluate(this);
-        String msg = r.cityName + " · Placa terminada en " + r.digit
+        final boolean pulseOn = prefs.getBoolean("cr_pulse_on", true);
+        String perfil = r.moto ? "Moto" : "Carro";
+        String msg = r.cityName + " · Perfil: " + perfil
+            + "\nPlaca (" + r.digitPos + " dígito): " + r.digit
             + "\nEstado: " + r.label
             + "\nDígitos hoy: " + r.todayDigits
+            + "\nPulso luminoso: " + (pulseOn ? "Activado" : "Estático (ahorro)")
             + (r.detail.length() > 0 ? "\n\n" + r.detail : "");
         new TB(this, dlg()).raw()
-            .setTitle("Pico y Placa")
+            .setTitle("Pico y Placa (" + perfil + ")")
             .setMessage(msg)
             .setPositiveButton("Dígito (" + r.digit + ")", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) { pickPlacaDigit(); }
             })
-            .setNeutralButton("Ciudad", new DialogInterface.OnClickListener() {
-                public void onClick(DialogInterface d, int w) { pickPicoYPlacaCity(); }
-            })
-            .setNegativeButton("Actualizar", new DialogInterface.OnClickListener() {
+            .setNeutralButton(r.moto ? "Cambiar a Carro" : "Cambiar a Moto", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) {
-                    toast("Actualizando Pico y Placa…");
-                    PicoYPlaca.refreshIfNeeded(Main.this, true, new Runnable() {
-                        public void run() { h.post(new Runnable() { public void run() { updatePicoYPlacaUi(); toast("Reglas actualizadas"); } }); }
-                    });
+                    PicoYPlaca.setMoto(Main.this, !r.moto);
+                    updatePicoYPlacaUi();
+                    toast(!r.moto ? "Perfil: Moto" : "Perfil: Carro");
                 }
             })
+            .setNegativeButton("Más opciones", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { showPicoYPlacaMore(); }
+            })
             .show();
+    }
+
+    private void showPicoYPlacaMore() {
+        final boolean pulseOn = prefs.getBoolean("cr_pulse_on", true);
+        String[] opts = {"Cambiar ciudad", pulseOn ? "Desactivar pulso (modo ahorro)" : "Activar pulso luminoso", "Actualizar reglas ahora"};
+        new TB(this, dlg()).raw()
+            .setTitle("Opciones de Pico y Placa")
+            .setItems(opts, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    if (w == 0) pickPicoYPlacaCity();
+                    else if (w == 1) { prefs.edit().putBoolean("cr_pulse_on", !pulseOn).apply(); updatePicoYPlacaUi(); }
+                    else {
+                        toast("Actualizando Pico y Placa…");
+                        PicoYPlaca.refreshIfNeeded(Main.this, true, new Runnable() {
+                            public void run() { h.post(new Runnable() { public void run() { updatePicoYPlacaUi(); toast("Reglas actualizadas"); } }); }
+                        });
+                    }
+                }
+            }).show();
     }
 
     private void pickPicoYPlacaCity() {
@@ -8304,7 +8357,8 @@ public class Main extends Activity {
             crLimit();
             crMario = new MarioSpeedometerView(this);
             crMario.setVisibility(prefs.getBoolean("cr_mario_on", true) ? View.VISIBLE : View.GONE);
-            board.addView(crMario, new FrameLayout.LayoutParams(Math.round(crStripW * s), 300));
+            crMarioH = Math.round(Math.min(300, Math.max(180, boardH * 0.42f * s)));
+            board.addView(crMario, new FrameLayout.LayoutParams(Math.round(crStripW * s), crMarioH));
         }
         if (obdOn() && obdBarOn()) {
             crObdBox = crGlass(19);
@@ -8367,10 +8421,10 @@ public class Main extends Activity {
         Cristal.Glass g = crGlass(33);
         place(board, g, crRailX, crDockY, crRailW, crDockH);
         g.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { } });   // lo que cae en la barra no llega al mapa
-        float isz = Math.min(vertical ? 58 : 52, (vertical ? 52 : 46) * cardsIconK());
+        float isz = Math.min(vertical ? 58 : (crMotoScale() ? 60 : 52), (vertical ? 52 : (crMotoScale() ? 56 : 46)) * cardsIconK());
         // hora
-        timeTv = crTv("", 18, false, true);
-        timeTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, (vertical ? 21 : 18) * s);
+        timeTv = crTv("", crMotoScale() ? 22 : 18, false, true);
+        timeTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, (vertical ? 21 : (crMotoScale() ? 22 : 18)) * s);
         timeTv.setGravity(Gravity.CENTER);
         timeTv.setEllipsize(null);
         crAmTv = crTv("", 11, true, true);
