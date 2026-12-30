@@ -330,6 +330,10 @@ public class Main extends Activity {
         });
         SessionLog.startSession(this, crMotoScale(), prefs.getString("theme", "cristal"));
         SessionLog.syncToGitHub(this, false, null);
+        MsgCenter.setListener(new MsgCenter.Listener() {
+            public void onNewMessage(MsgCenter.Item item) { showMsgBanner(item); }
+            public void onInboxChanged() { crRenderMsg(); }
+        });
         Dlg.open = 0;
         Dlg.onChange = new Runnable() { public void run() { winCheck(); } };
         if (MapWin.possible()) {
@@ -538,6 +542,8 @@ public class Main extends Activity {
         odoRunning = false;
         if (odoPending > 0) prefs.edit().putFloat("odo_gps_m", prefs.getFloat("odo_gps_m", 0) + odoPending).apply();
         Nav.shutdownTts();
+        MsgCenter.setListener(null);
+        MsgCenter.shutdownTts();
         try { LinkServer.stop(); } catch (Throwable ignored) { }
         Guard.stopWatchdog();
         super.onDestroy();
@@ -2020,7 +2026,7 @@ public class Main extends Activity {
         if (mgLink != null) { mgLink.removeSurface(); mgLink = null; }
         crClock = false; crStage = null; crPanel = null; crHandle = null; crObdBox = null; crStripBox = null; crNavBox = null; crSearch = null;
         crPill = null; crCtl = null; crStripV = null; crBig = null; crMario = null; crPpTv = null; crPpW = 0; crWave = null; crEq = null; crMini = null; crTabDot = null; crHideIc = null;
-        crShowIc = null; crTitle = null; crAmTv = null; crWxTv = null; crWxIc = null; crBody = null; crMaintBox = null; crWxBox = null;
+        crShowIc = null; crTitle = null; crAmTv = null; crWxTv = null; crWxIc = null; crBody = null; crMaintBox = null; crWxBox = null; crMsgBox = null;
         crAppsBox = null; crObdTiles = null; crPanes.clear(); crTabIcs.clear(); crTileTv.clear();
         if (crAnim != null) { crAnim.cancel(); crAnim = null; }
         ckClock = false; ckGauge = null; ckLogo = null; ckRing = null; ckHoleMask = null; ckTap = null; ckDot = null;
@@ -7859,9 +7865,9 @@ public class Main extends Activity {
             boolean mob = crMotoScale();
             crDockY = CR_M; crDockH = H - 2 * CR_M;
             crRailX = 10 + tabL + cutoutInset(true); crRailW = mob ? 82 : 66;
-            crPW = mob ? 306 : (330 + Math.min(18, ex * 0.1f));   // más ancho, la carátula ya no llenaría la tarjeta
-            crPH = mob ? Math.min(H - 2 * CR_M, crPW * 1.18f) : (H - 2 * CR_M);
-            crPY = (H - crPH) / 2f;
+            crPW = mob ? 356 : (330 + Math.min(18, ex * 0.1f));
+            crPH = H - 2 * CR_M;
+            crPY = CR_M;
             crPX0 = crRailX + crRailW + 10;
             crPX1 = W0 - CR_M - tabR - cutoutInset(false) - crPW;
             crStripW = mob ? 420 : 380; crStripH = mob ? 88 : 74;
@@ -8159,7 +8165,7 @@ public class Main extends Activity {
             crWxTv.setPadding((int) (8 * s), 0, 0, 0);
             w.addView(crWxTv);
             row.addView(w, new LinearLayout.LayoutParams((int) (84 * s), -1));
-            w.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { crShow("wx"); } });
+            w.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showPanelWeather(); } });
         }
         LinearLayout st = new LinearLayout(this);
         st.setGravity(Gravity.CENTER_VERTICAL);
@@ -8567,9 +8573,9 @@ public class Main extends Activity {
         List<String[]> tabs = new ArrayList<String[]>();
         if (showPlayer) tabs.add(new String[]{"music", "music_note", "Reproductor de música"});
         tabs.add(new String[]{"maint", "build", "Mantenimientos"});
-        if (prefs.getBoolean("weather_on", true)) tabs.add(new String[]{"wx", "filter_drama", "Clima"});
+        tabs.add(new String[]{"msg", "chat", "Mensajes"});
         tabs.add(new String[]{"apps", "apps", "Accesos directos (apps)"});
-        tabs.add(new String[]{"car", "speed", "Velocidad"});
+        if (Obd.status == Obd.LIVE) tabs.add(new String[]{"car", "speed", "Velocidad"});
         float ts = vertical ? 50 : 44, gap = vertical ? 8 : 10, tx = vertical ? 18 : 10, ty = vertical ? 16 : 66;
         crTabDot = new View(this);
         crTabDot.setBackground(Cristal.Pane.soft(s, ts / 2, LIGHT));
@@ -8619,11 +8625,12 @@ public class Main extends Activity {
         place(g, crBody, bx, by, crBodyW, crBodyH);
         for (String[] t : tabs) {
             FrameLayout f = new FrameLayout(this);
-            f.setClipChildren(false);
+            f.setClipChildren("msg".equals(t[0]));
             crBody.addView(f, new FrameLayout.LayoutParams(-1, -1));
             crPanes.put(t[0], f);
             if ("music".equals(t[0])) crPaneMusic(f, crBodyW, crBodyH);
             else if ("maint".equals(t[0])) crMaintBox = f;
+            else if ("msg".equals(t[0])) { crMsgBox = f; crRenderMsg(); }
             else if ("wx".equals(t[0])) crWxBox = f;
             else if ("apps".equals(t[0])) crAppsBox = f;
             else crPaneCar(f, crBodyW, crBodyH);
@@ -8654,6 +8661,7 @@ public class Main extends Activity {
         final FrameLayout out = tab.equals(crTab) ? null : crPanes.get(crTab);
         crTab = tab;
         prefs.edit().putString("cr_tab", tab).apply();
+        if ("msg".equals(tab)) { MsgCenter.markAllRead(); crRenderMsg(); }
         int i = 0, at = 0;
         for (String k : crPanes.keySet()) { if (k.equals(tab)) at = i; i++; }
         for (int k = 0; k < crTabIcs.size(); k++) crTabIcs.get(k).setAlpha(k == at ? 1f : 0.55f);
@@ -8696,9 +8704,40 @@ public class Main extends Activity {
         }
     }
 
+    private FrameLayout crMsgBox;
+    private MsgCenter.BannerView msgBanner;
+
+    private void crRenderMsg() {
+        if (crMsgBox == null) return;
+        crMsgBox.removeAllViews();
+        View v = MsgCenter.buildInboxView(this, s, crMotoScale(), LIGHT, new Runnable() {
+            public void run() {
+                try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Throwable ignored) { toast("Abre Ajustes → Acceso a notificaciones"); }
+            }
+        });
+        crMsgBox.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        crTitleText();
+    }
+
+    private void showMsgBanner(MsgCenter.Item item) {
+        if (root == null || item == null) return;
+        if (msgBanner == null) {
+            msgBanner = new MsgCenter.BannerView(this, s, crMotoScale());
+            root.addView(msgBanner, new FrameLayout.LayoutParams(-1, -1));
+        } else if (msgBanner.getParent() != root) {
+            if (msgBanner.getParent() instanceof ViewGroup) ((ViewGroup) msgBanner.getParent()).removeView(msgBanner);
+            root.addView(msgBanner, new FrameLayout.LayoutParams(-1, -1));
+        }
+        msgBanner.show(item, prefs.getBoolean("msg_autoread", false));
+    }
+
     private void crTitleText() {
         if (crTitle == null) return;
-        String t = "music".equals(crTab) ? I18n.t("Reproduciendo") : "maint".equals(crTab) ? I18n.t("Mantenimientos") : "wx".equals(crTab) ? I18n.t("Clima")
+        int un = MsgCenter.unreadCount();
+        String t = "music".equals(crTab) ? I18n.t("Reproduciendo") : "maint".equals(crTab) ? I18n.t("Mantenimientos")
+            : "msg".equals(crTab) ? (I18n.t("Mensajes") + (un > 0 ? " (" + un + ")" : ""))
+            : "wx".equals(crTab) ? I18n.t("Clima")
             : "apps".equals(crTab) ? I18n.t("Apps") : I18n.t("Velocidad");
         if ("wx".equals(crTab) && weatherNow != null && weatherNow.city != null && weatherNow.city.length() > 0) t = weatherNow.city;
         crTitle.setText(t.toUpperCase(I18n.loc));
@@ -20617,7 +20656,18 @@ public class Main extends Activity {
         row(c, "Registro de fallos", "Cierres inesperados o bloqueos de Free Launcher en esta pantalla", Guard.read(this) == null ? "Sin fallos" : "Ver",
             new Runnable() { public void run() { showGuardLog(); } });
 
-        LinearLayout fc = section(body, "Fotomultas y Telemetría");
+        LinearLayout fc = section(body, "Mensajes, Fotomultas y Telemetría");
+        toggle(fc, "Leer mensajes automáticamente (WhatsApp)", "Lee en voz alta los mensajes entrantes en el banner flotante",
+            prefs.getBoolean("msg_autoread", false), new IntCb() { public void on(int i) {
+                prefs.edit().putBoolean("msg_autoread", i == 1).apply();
+                showSettings(settingsCat);
+            }});
+        row(fc, "Probar banner de mensaje", "Muestra un mensaje de ejemplo en pantalla y en la pestaña Mensajes", "Probar", new Runnable() {
+            public void run() {
+                closeSettings();
+                MsgCenter.pushDemo("Camila", "¿Ya vienes en camino? Maneja con cuidado.");
+            }
+        });
         toggle(fc, "Alerta de fotomultas (Bogotá, Cund., Tolima y Boyacá)", "Borde amarillo a 200 m y rojo a 50 m hasta pasar 10 m (" + SpeedCams.all().size() + " cámaras)",
             prefs.getBoolean("fc_on", true), new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean("fc_on", i == 1).apply();
@@ -21691,15 +21741,23 @@ public class Main extends Activity {
         } else {
         if (!unknownSourcesOk()) return;
         try {
-            Intent i = new Intent(Intent.ACTION_VIEW);
+            Uri uri = SDK >= 24 ? ApkProvider.share(f) : Uri.fromFile(f);
+            Intent i = new Intent(SDK >= 24 ? Intent.ACTION_INSTALL_PACKAGE : Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
             if (SDK >= 24) {
-                i.setDataAndType(ApkProvider.share(f), "application/vnd.android.package-archive");
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } else {
-                i.setDataAndType(Uri.fromFile(f), "application/vnd.android.package-archive");
+                i.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
+            try {
+                startActivity(i);
+            } catch (Exception first) {
+                Intent fb = new Intent(Intent.ACTION_VIEW);
+                fb.setDataAndType(uri, "application/vnd.android.package-archive");
+                if (SDK >= 24) fb.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                fb.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(fb);
+            }
         } catch (Exception e) {
             toast("No se pudo abrir el instalador para " + name);
         }

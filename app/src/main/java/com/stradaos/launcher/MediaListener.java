@@ -33,6 +33,7 @@ public class MediaListener extends NotificationListenerService {
     @Override public void onListenerDisconnected() { connected = false; Projection.clear(); }
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         try { note(sbn); } catch (Throwable ignored) { }
+        try { MsgCenter.onNotification(sbn); } catch (Throwable ignored) { }
     }
     @Override public void onNotificationRemoved(StatusBarNotification sbn) {
         try {

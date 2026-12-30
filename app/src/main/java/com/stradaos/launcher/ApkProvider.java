@@ -3,8 +3,10 @@ package com.stradaos.launcher;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.database.Cursor;
+import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -41,7 +43,20 @@ public class ApkProvider extends ContentProvider {
         if (s != null && VideoCard.isVideo(s)) return "video/*";
         return "application/vnd.android.package-archive";
     }
-    @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
+    @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) {
+        File f;
+        synchronized (files) { f = files.get(u.getLastPathSegment()); }
+        if (f == null || !f.exists()) return null;
+        String[] cols = (p != null && p.length > 0) ? p : new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
+        MatrixCursor mc = new MatrixCursor(cols, 1);
+        Object[] row = new Object[cols.length];
+        for (int i = 0; i < cols.length; i++) {
+            if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) row[i] = f.getName();
+            else if (OpenableColumns.SIZE.equals(cols[i])) row[i] = f.length();
+        }
+        mc.addRow(row);
+        return mc;
+    }
     @Override public Uri insert(Uri u, ContentValues v) { return null; }
     @Override public int delete(Uri u, String s, String[] a) { return 0; }
     @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
