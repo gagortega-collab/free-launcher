@@ -62,7 +62,7 @@ final class SessionLog {
     }
 
     static boolean isEnabled(Context c) {
-        return c.getSharedPreferences("strada", Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, true);
+        return c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, true);
     }
 
     static void startSession(final Context c, final boolean motoScale, final String theme) {
@@ -77,7 +77,7 @@ final class SessionLog {
                     currentFile = new File(dir, "session-" + stamp + ".jsonl");
                     sampleCount = 0;
 
-                    SharedPreferences sp = app.getSharedPreferences("strada", Context.MODE_PRIVATE);
+                    SharedPreferences sp = app.getSharedPreferences("launcher", Context.MODE_PRIVATE);
                     DisplayMetrics dm = app.getResources().getDisplayMetrics();
                     JSONObject o = new JSONObject();
                     o.put("t", "meta");
@@ -164,7 +164,7 @@ final class SessionLog {
         File[] files = listJsonl(dir);
         long bytes = 0;
         for (File f : files) bytes += f.length();
-        SharedPreferences sp = c.getSharedPreferences("strada", Context.MODE_PRIVATE);
+        SharedPreferences sp = c.getSharedPreferences("launcher", Context.MODE_PRIVATE);
         boolean hasTok = sp.getString(PREF_TOKEN, "").trim().length() > 10;
         return files.length + " archivo(s) (" + Math.max(1, bytes / 1024) + " KB) · muestras hoy: " + sampleCount
             + " · GitHub: " + (hasTok ? "listo" : "sin token");
@@ -172,7 +172,7 @@ final class SessionLog {
 
     static void syncToGitHub(final Context c, final boolean manual, final SyncCb cb) {
         final Context app = c.getApplicationContext();
-        final SharedPreferences sp = app.getSharedPreferences("strada", Context.MODE_PRIVATE);
+        final SharedPreferences sp = app.getSharedPreferences("launcher", Context.MODE_PRIVATE);
         final String token = sp.getString(PREF_TOKEN, "").trim();
         final String repo = sp.getString(PREF_REPO, DEFAULT_REPO).trim();
         if (token.length() < 10) {
@@ -193,7 +193,32 @@ final class SessionLog {
                     File[] files = listJsonl(logDir(app));
                     Set<String> done = new HashSet<String>(sp.getStringSet(PREF_UPLOADED, new HashSet<String>()));
                     String devTag = sanitize((Build.MODEL == null ? "android" : Build.MODEL));
+
+                    // 1. Prioridad: subir registro de errores/crashes (Guard fallos.txt) si cambio
+                    File crashFile = new File(app.getFilesDir(), Guard.FILE);
+                    if (crashFile.isFile() && crashFile.length() > 0) {
+                        String crashKey = Guard.FILE + ":" + crashFile.length() + ":" + crashFile.lastModified();
+                        if (manual || !done.contains(crashKey)) {
+                            pend++;
+                            String crashRemote = "logs/" + devTag + "/" + Guard.FILE;
+                            if (putGitHubFile(repo, token, crashRemote, crashFile)) {
+                                // Limpiar claves antiguas de fallos.txt para no inflar SharedPreferences
+                                java.util.Iterator<String> it = done.iterator();
+                                while (it.hasNext()) {
+                                    if (it.next().startsWith(Guard.FILE + ":")) it.remove();
+                                }
+                                done.add(crashKey);
+                                ok++;
+                                pend--;
+                            } else {
+                                err = "No se pudo subir " + Guard.FILE + (lastHttpCode > 0 ? " (HTTP " + lastHttpCode + ")" : "");
+                            }
+                        }
+                    }
+
+                    // 2. Subir sesiones de telemetria (.jsonl)
                     for (File f : files) {
+                        if (err != null) break;
                         if (f.length() < 30) continue;
                         // En modo automatico solo subir sesiones cerradas (o todas si es manual)
                         if (!manual && f.equals(currentFile)) continue;
@@ -206,7 +231,7 @@ final class SessionLog {
                             ok++;
                             pend--;
                         } else {
-                            err = "No se pudo subir " + f.getName();
+                            err = "No se pudo subir " + f.getName() + (lastHttpCode > 0 ? " (HTTP " + lastHttpCode + ")" : "");
                             break;
                         }
                     }
@@ -221,8 +246,11 @@ final class SessionLog {
         }, "SessionLogSync").start();
     }
 
+    private static volatile int lastHttpCode;
+
     private static boolean putGitHubFile(String repo, String token, String remotePath, File file) {
         HttpURLConnection con = null;
+        lastHttpCode = 0;
         try {
             byte[] raw = readBytes(file);
             String b64 = Base64.encodeToString(raw, Base64.NO_WRAP);
@@ -250,6 +278,7 @@ final class SessionLog {
             os.write(out);
             os.close();
             int code = con.getResponseCode();
+            lastHttpCode = code;
             return code == 200 || code == 201;
         } catch (Throwable ignored) {
             return false;

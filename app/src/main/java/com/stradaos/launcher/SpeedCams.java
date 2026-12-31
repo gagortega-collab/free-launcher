@@ -101,7 +101,7 @@ final class SpeedCams {
         if (loaded) return;
         loaded = true;
         try {
-            SharedPreferences sp = c.getSharedPreferences("strada", Context.MODE_PRIVATE);
+            SharedPreferences sp = c.getSharedPreferences("launcher", Context.MODE_PRIVATE);
             String saved = sp.getString(PREF_JSON, null);
             List<Cam> list = saved != null ? parse(saved) : null;
             if (list == null || list.isEmpty()) {
@@ -113,7 +113,7 @@ final class SpeedCams {
 
     static void syncIfNeeded(final Context c, final boolean force, final Runnable onUpdated) {
         ensureLoaded(c);
-        final SharedPreferences sp = c.getSharedPreferences("strada", Context.MODE_PRIVATE);
+        final SharedPreferences sp = c.getSharedPreferences("launcher", Context.MODE_PRIVATE);
         long last = sp.getLong(PREF_SYNC, 0);
         if (!force && System.currentTimeMillis() - last < SYNC_INTERVAL_MS) return;
         if (syncing) return;

@@ -1,6 +1,6 @@
 {
-  "version": "2.58.7",
-  "notes": "# Free Launcher 2.58.7\n\n- Correccion definitiva de cierre inmediato al abrir tema Cristal y menu Acerca de (ClassCastException en SharedPreferences):\n  - Renombrada la preferencia del selector de mapa hibrido a hybrid_map_mode para no colisionar con la clave entera map_provider de OSM.\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.7",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.7/free-launcher-2.58.7.apk"
+  "version": "2.58.8",
+  "notes": "# Free Launcher 2.58.8\n\n- Correccion de lectura del Token GitHub y preferencias de fotomultas (SessionLog y SpeedCams ahora leen SharedPreferences \"launcher\").\n- Subida prioritaria y automatica de fallos.txt (errores y crashes de Guard) a logs/<dispositivo>/fallos.txt en el repo privado de logs.\n- Mensajes de error HTTP detallados si falla la sincronizacion con GitHub.\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.8",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.8/free-launcher-2.58.8.apk"
 }
