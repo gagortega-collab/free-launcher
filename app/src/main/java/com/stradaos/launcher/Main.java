@@ -4440,7 +4440,7 @@ public class Main extends Activity {
 
     private void syncMapProvider() {
         if (googleMapSlot == null || osmMapHost == null) return;
-        String mode = prefs.getString("map_provider", "auto");
+        String mode = prefs.getString("hybrid_map_mode", "auto");
         boolean wantGoogle = ("google".equals(mode) || ("auto".equals(mode) && netOnline))
             && GoogleMapHost.isAvailable(this);
 
@@ -20833,12 +20833,12 @@ public class Main extends Activity {
             new Runnable() { public void run() { showGuardLog(); } });
 
         LinearLayout fc = section(body, "Mapa Híbrido, Mensajes, Fotomultas y Telemetría");
-        String mp = prefs.getString("map_provider", "auto");
+        String mp = prefs.getString("hybrid_map_mode", "auto");
         int mpIdx = "google".equals(mp) ? 1 : "osm".equals(mp) ? 2 : 0;
         segmented(fc, "Proveedor de mapa (Cristal)",
             GoogleMapHost.isAvailable(this) ? "Google Maps SDK con tráfico en vivo o OSM offline" : "Google Play Services no disponible: usando OSM offline",
             new String[]{"Auto", "Google", "OSM"}, mpIdx, new IntCb() { public void on(int i) {
-                prefs.edit().putString("map_provider", i == 1 ? "google" : i == 2 ? "osm" : "auto").apply();
+                prefs.edit().putString("hybrid_map_mode", i == 1 ? "google" : i == 2 ? "osm" : "auto").apply();
                 syncMapProvider();
                 showSettings(settingsCat);
             }});

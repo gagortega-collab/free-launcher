@@ -45,8 +45,8 @@ android {
         minSdk play ? 23 : 21
         // 28 a propósito: mantiene el comportamiento probado en pantallas viejas y nuevas (Play exige 36).
         targetSdk play ? 36 : 28
-        versionCode 104
-        versionName '2.58.6'
+        versionCode 105
+        versionName '2.58.7'
         buildConfigField "String", "MAPS_API_KEY", "\"${mapsApiKey}\""
         manifestPlaceholders = [appLabel: 'Free Launcher', MAPS_API_KEY: mapsApiKey]
     }
