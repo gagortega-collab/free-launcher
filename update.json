@@ -1,6 +1,6 @@
 {
-  "version": "2.58.4",
-  "notes": "# Free Launcher 2.58.4\n\n- Mapa hibrido en tema Cristal: Google Maps SDK con trafico en vivo y estilo oscuro azul noche (#0B1320) cuando hay internet, con conmutacion automatica (histeresis 3 s) y fallback transparente a OSM offline.\n- Selector de proveedor en Ajustes (Auto / Google / OSM) y verificacion segura de Google Play Services.\n- Motor de rutas hibrido con Google Routes API v2 (TRAFFIC_AWARE + polilinea coloreada por trafico + proteccion anti-cuota >45 m y >=20 s) y fallback inmediato a OSM offline.\n- Modulo desacoplado de fotomultas (SpeedCameraMonitor) sobre ambos mapas con arrays primitivos, filtro de rumbo >45 deg, pool GPU de maximo 5 marcadores en 1000 m y alerta combinada (<=450 m ambar; >limite+3 km/h o <=50 m rojo pulsante + pitido opcional hasta +10 m).\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.4",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.4/free-launcher-2.58.4.apk"
+  "version": "2.58.5",
+  "notes": "# Free Launcher 2.58.5\n\n- Nuevo instalador OTA nativo basado en Android PackageInstaller.Session (API 21+) en ApkInstaller.java para abrir la confirmacion oficial del sistema en Android 9 (Lenovo ZUI) y Android 15 (Mazda 3) sin depender de ACTION_VIEW/content://.\n- Incluye todas las novedades de v2.58.4: mapa hibrido Google Maps SDK + Routes API (trafico en vivo / fallback OSM offline) y SpeedCameraMonitor desacoplado.\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.5",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.5/free-launcher-2.58.5.apk"
 }

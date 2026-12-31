@@ -21913,6 +21913,11 @@ public class Main extends Activity {
                 .setPositiveButton("OK", null).show();
         } else {
         if (!unknownSourcesOk()) return;
+        if (SDK >= 21) {
+            toast("Abriendo instalador para " + name + "…");
+            ApkInstaller.install(this, f, name);
+            return;
+        }
         try {
             Uri uri = SDK >= 24 ? ApkProvider.share(f) : Uri.fromFile(f);
             Intent i = new Intent(SDK >= 24 ? Intent.ACTION_INSTALL_PACKAGE : Intent.ACTION_VIEW);

@@ -110,5 +110,6 @@
         </service>
         <provider android:name="com.stradaos.launcher.ApkProvider" android:authorities="${applicationId}.apk"
             android:exported="false" android:grantUriPermissions="true"/>
+        <receiver android:name="com.stradaos.launcher.ApkInstaller$Receiver" android:exported="false"/>
     </application>
 </manifest>
