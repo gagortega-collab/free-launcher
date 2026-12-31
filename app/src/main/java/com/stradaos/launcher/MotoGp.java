@@ -1,6 +1,5 @@
 package com.stradaos.launcher;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -29,14 +28,13 @@ import java.util.Locale;
 
 /**
  * Tema dedicado de motocicleta: Moto GP (Edicion TFT · Suzuki Gixxer 250 / Lenovo Z5 18.7:9).
- * Totalmente independiente de Cristal y temas de carro:
- * - Barra superior 40 dp con OBD2, Clima/Pico y Placa, MIL, proximo giro, mensajes, reloj/bateria,
- *   Auto/Noche/Dia solar y accesos compactos a Apps y Ajustes.
- * - Area principal con transicion fluida mapMix (100% cluster <-> 55/45 split-screen con Mapa Hibrido).
- * - Solo 2 modos de cluster: TFT (MotoClusterView) <-> Mario SMB3 (MarioSpeedometerView real).
- * - Banner prioritario de fotomultas (SpeedCameraMonitor) + Banner de WhatsApp (MsgCenter).
- * - Fila OBD2 (Combustible Virtual barra+%, Aceite SOCS °C, Bateria V) y Dock de 4 botones para guantes.
- * - Menu OBD con Mini-HUD persistente y bloqueo > 5 km/h.
+ * Estetica limpia sin emojis para maxima legibilidad con guantes y 60 FPS fluidos:
+ * - Barra superior 38 dp limpia: OBD2/GPS, Clima/P&P compacto, MIL, Proximo giro, MSG, Hora/Bateria,
+ *   AUTO/NOCHE/DIA, APPS y AJUSTES.
+ * - Transicion fluida GPU del mapa (sin redimensionar SurfaceView en cada frame -> cero tirones).
+ * - Solo 2 modos de cluster: TFT (MotoClusterView con LUT 60 FPS) <-> MARIO (MarioSpeedometerView real).
+ * - Fila OBD2 (COMBUSTIBLE barra+%, ACEITE °C, BATERIA V) sin desbordes ni recortes en 55/45.
+ * - Dock de guantes limpio y espacioso: Musica, SIG., MARIO/TFT, MAPA/OCULTAR.
  */
 final class MotoGp {
 
@@ -91,11 +89,9 @@ final class MotoGp {
             p.setColor(light ? 0xFFFFFFFF : 0xFF000000);
             c.drawRoundRect(rf, rad, rad, p);
 
-            // Top bar mini
             p.setColor(light ? 0xFFE4E9F1 : 0xFF0C1017);
             c.drawRect(0, 0, w, h * 0.16f, p);
 
-            // Cinta curvo-conica TFT simplificada
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.BUTT);
             p.setStrokeWidth(Math.max(4f, h * 0.08f));
@@ -106,13 +102,11 @@ final class MotoGp {
             p.setColor(light ? 0xFF1B4F72 : 0xFFB9CAD8);
             c.drawPath(arc, p);
 
-            // Zona ambar y roja
             p.setColor(0xFFF59E0B);
             c.drawLine(w * 0.74f, h * 0.25f, w * 0.83f, h * 0.24f, p);
             p.setColor(0xFFFF2A3C);
             c.drawLine(w * 0.83f, h * 0.24f, w * 0.92f, h * 0.23f, p);
 
-            // Velocidad y marcha
             p.setStyle(Paint.Style.FILL);
             p.setColor(light ? 0xFF000000 : 0xFFFFFFFF);
             p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD_ITALIC));
@@ -123,7 +117,6 @@ final class MotoGp {
             p.setTextSize(h * 0.20f);
             c.drawText("4", w * 0.78f, h * 0.58f, p);
 
-            // Fila OBD + dock mini
             p.setColor(light ? 0xFFF1F4F8 : 0xFF121822);
             rf.set(w * 0.06f, h * 0.76f, w * 0.94f, h * 0.92f);
             c.drawRoundRect(rf, 4 * s, 4 * s, p);
@@ -138,7 +131,7 @@ final class MotoGp {
         }
     }
 
-    /** Vista raiz completa del tema Moto GP (Edicion TFT). */
+    /** Vista raiz completa del tema Moto GP (Edicion TFT, limpia sin emojis y 60 FPS fluidos). */
     static final class Dashboard extends FrameLayout {
 
         private final Context ctx;
@@ -146,11 +139,10 @@ final class MotoGp {
         private final MotoTelemetry tel;
         private final Host host;
         private final Handler h = new Handler(Looper.getMainLooper());
+        private final DecelerateInterpolator decel = new DecelerateInterpolator(1.6f);
 
         private boolean dayMode;
         private boolean mapVisible;
-        private float mapMix;
-        private ValueAnimator mapAnim;
         private int tripCycleIdx;
         private int clusterMode; // 0 = TFT, 1 = Mario SMB3
         private boolean isPlaying;
@@ -158,10 +150,9 @@ final class MotoGp {
         private boolean camDangerPulse;
         private SpeedCameraMonitor.CameraAlert lastCamAlert;
 
-        // Contenedor principal (con padding seguro para notch Lenovo Z5)
         private LinearLayout rootCol;
 
-        // Barra superior (40 dp)
+        // Barra superior (38 dp)
         private LinearLayout topBar;
         private LinearLayout pillObd;
         private View obdDot;
@@ -224,7 +215,6 @@ final class MotoGp {
         private MotoObdOverlay obdOverlay;
         private MsgCenter.BannerView msgBanner;
 
-        // Ticker 1 Hz para reloj/bateria + pulso fotomultas + animacion eq
         private final Runnable uiTicker = new Runnable() {
             int eqStep;
             @Override public void run() {
@@ -242,7 +232,6 @@ final class MotoGp {
                     camDangerPulse = !camDangerPulse;
                     styleCamBanner(lastCamAlert);
                 }
-                // Re-evalua modo AUTO por hora solar
                 if ("auto".equals(tel.getDayModePref())) {
                     boolean wantDay = tel.isDayActive();
                     if (wantDay != dayMode) applyPalette(wantDay);
@@ -277,7 +266,6 @@ final class MotoGp {
             });
             addView(obdOverlay, new LayoutParams(-1, -1));
 
-            applyMapLayout(0f);
             applyClusterMode();
             applyPalette(dayMode);
             syncAll();
@@ -294,7 +282,7 @@ final class MotoGp {
 
         @Override protected void onDetachedFromWindow() {
             h.removeCallbacks(uiTicker);
-            if (mapAnim != null) { mapAnim.cancel(); mapAnim = null; }
+            rightCol.animate().cancel();
             super.onDetachedFromWindow();
         }
 
@@ -312,33 +300,35 @@ final class MotoGp {
             pillObd = new LinearLayout(c);
             pillObd.setOrientation(LinearLayout.HORIZONTAL);
             pillObd.setGravity(Gravity.CENTER_VERTICAL);
-            pillObd.setPadding(px(8), 0, px(9), 0);
+            pillObd.setPadding(px(8), 0, px(8), 0);
             obdDot = new View(c);
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(px(8), px(8));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(px(7), px(7));
             dlp.rightMargin = px(5);
             pillObd.addView(obdDot, dlp);
-            obdText = mkText(c, "SOLO GPS", 11.5f, true);
+            obdText = mkText(c, "GPS", 11f, true);
+            obdText.setSingleLine(true);
             pillObd.addView(obdText);
             pillObd.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_MOTO, dayMode); }
             });
             left.addView(pillObd, pillLp(false));
 
-            pillWeather = mkText(c, "Bogotá · Sin Pico y Placa", 11.5f, true);
+            pillWeather = mkText(c, "Bogotá · Libre", 11f, true);
             pillWeather.setGravity(Gravity.CENTER_VERTICAL);
-            pillWeather.setPadding(px(9), 0, px(9), 0);
+            pillWeather.setPadding(px(8), 0, px(8), 0);
             pillWeather.setSingleLine(true);
             pillWeather.setEllipsize(TextUtils.TruncateAt.END);
             pillWeather.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onOpenPicoYPlaca(); }
             });
-            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, px(30), 1f);
-            wlp.leftMargin = px(6);
+            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, px(28), 1f);
+            wlp.leftMargin = px(5);
             left.addView(pillWeather, wlp);
 
-            pillMil = mkText(c, "⚠ MIL", 11.5f, true);
+            pillMil = mkText(c, "MIL", 11f, true);
             pillMil.setGravity(Gravity.CENTER);
-            pillMil.setPadding(px(8), 0, px(8), 0);
+            pillMil.setPadding(px(7), 0, px(7), 0);
+            pillMil.setSingleLine(true);
             pillMil.setVisibility(GONE);
             pillMil.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_DIAG, dayMode); }
@@ -347,39 +337,42 @@ final class MotoGp {
 
             topBar.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            // Grupo Derecho
+            // Grupo Derecho (sin emojis, compacto y sin cortes)
             LinearLayout right = new LinearLayout(c);
             right.setOrientation(LinearLayout.HORIZONTAL);
             right.setGravity(Gravity.CENTER_VERTICAL);
 
-            pillNavTop = mkText(c, "🗺 MAPA", 11.5f, true);
+            pillNavTop = mkText(c, "MAPA", 11f, true);
             pillNavTop.setGravity(Gravity.CENTER_VERTICAL);
-            pillNavTop.setPadding(px(9), 0, px(9), 0);
+            pillNavTop.setPadding(px(8), 0, px(8), 0);
             pillNavTop.setSingleLine(true);
-            pillNavTop.setMaxWidth(px(185));
+            pillNavTop.setMaxWidth(px(155));
             pillNavTop.setEllipsize(TextUtils.TruncateAt.END);
             pillNavTop.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { toggleMap(); }
             });
             right.addView(pillNavTop, pillLp(true));
 
-            pillMsg = mkText(c, "💬", 11.5f, true);
+            pillMsg = mkText(c, "MSG 1", 10.5f, true);
             pillMsg.setGravity(Gravity.CENTER);
-            pillMsg.setPadding(px(8), 0, px(8), 0);
+            pillMsg.setPadding(px(7), 0, px(7), 0);
+            pillMsg.setSingleLine(true);
             pillMsg.setVisibility(GONE);
             pillMsg.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onOpenMessages(); }
             });
             right.addView(pillMsg, pillLp(true));
 
-            pillClock = mkText(c, "10:40 · 84%", 11.5f, true);
+            pillClock = mkText(c, "11:40 · 92%", 11f, true);
             pillClock.setGravity(Gravity.CENTER);
             pillClock.setPadding(px(8), 0, px(8), 0);
+            pillClock.setSingleLine(true);
             right.addView(pillClock, pillLp(true));
 
-            btnDayNight = mkText(c, "AUTO", 11f, true);
+            btnDayNight = mkText(c, "AUTO", 10.5f, true);
             btnDayNight.setGravity(Gravity.CENTER);
             btnDayNight.setPadding(px(8), 0, px(8), 0);
+            btnDayNight.setSingleLine(true);
             btnDayNight.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) {
                     tel.cycleDayModePref();
@@ -388,33 +381,32 @@ final class MotoGp {
             });
             right.addView(btnDayNight, pillLp(true));
 
-            // Botones compactos Apps y Ajustes (decision usuario #1)
-            btnApps = mkText(c, "⊞", 15f, true);
+            btnApps = mkText(c, "APPS", 10.5f, true);
             btnApps.setGravity(Gravity.CENTER);
+            btnApps.setPadding(px(7), 0, px(7), 0);
+            btnApps.setSingleLine(true);
             btnApps.setContentDescription("Aplicaciones");
             btnApps.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onOpenApps(); }
             });
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(px(34), px(30));
-            alp.leftMargin = px(5);
-            right.addView(btnApps, alp);
+            right.addView(btnApps, pillLp(true));
 
-            btnSettings = mkText(c, "⚙", 15f, true);
+            btnSettings = mkText(c, "AJUSTES", 10.5f, true);
             btnSettings.setGravity(Gravity.CENTER);
+            btnSettings.setPadding(px(7), 0, px(7), 0);
+            btnSettings.setSingleLine(true);
             btnSettings.setContentDescription("Ajustes");
             btnSettings.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onOpenSettings(); }
             });
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(px(34), px(30));
-            slp.leftMargin = px(5);
-            right.addView(btnSettings, slp);
+            right.addView(btnSettings, pillLp(true));
 
             topBar.addView(right, new LinearLayout.LayoutParams(-2, -2));
-            rootCol.addView(topBar, new LinearLayout.LayoutParams(-1, px(40)));
+            rootCol.addView(topBar, new LinearLayout.LayoutParams(-1, px(38)));
         }
 
         private LinearLayout.LayoutParams pillLp(boolean leftGap) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(30));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(28));
             if (leftGap) lp.leftMargin = px(5);
             return lp;
         }
@@ -422,7 +414,7 @@ final class MotoGp {
         private void buildMainArea(Context c) {
             mainArea = new LinearLayout(c);
             mainArea.setOrientation(LinearLayout.HORIZONTAL);
-            mainArea.setPadding(px(8), px(6), px(8), px(6));
+            mainArea.setPadding(px(8), px(5), px(8), px(6));
 
             // === COLUMNA IZQUIERDA (Cluster + OBD + Dock guantes) ===
             leftCol = new LinearLayout(c);
@@ -444,10 +436,10 @@ final class MotoGp {
             LinearLayout marioHud = new LinearLayout(c);
             marioHud.setOrientation(LinearLayout.VERTICAL);
             marioHud.setGravity(Gravity.CENTER_HORIZONTAL);
-            marioHud.setPadding(0, px(12), 0, 0);
-            marioHudSpd = mkText(c, "0 KM/H", 34f, true);
+            marioHud.setPadding(0, px(10), 0, 0);
+            marioHudSpd = mkText(c, "0 KM/H", 32f, true);
             marioHudSpd.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            marioHudGear = mkText(c, "MARCHA N", 13f, true);
+            marioHudGear = mkText(c, "MARCHA N", 12.5f, true);
             marioHudGear.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             marioHud.addView(marioHudSpd);
             marioHud.addView(marioHudGear);
@@ -456,10 +448,9 @@ final class MotoGp {
             marioHolder.addView(marioHud, mhlp);
             clusterBox.addView(marioHolder, new LayoutParams(-1, -1));
 
-            // Boton TRIP discreto arriba-izquierda
-            btnTrip = mkText(c, "TRIP 1  0.0 km", 12.5f, true);
+            btnTrip = mkText(c, "TRIP 1  0.0 km", 12f, true);
             btnTrip.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            btnTrip.setPadding(px(10), px(6), px(10), px(6));
+            btnTrip.setPadding(px(10), px(5), px(10), px(5));
             btnTrip.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) {
                     tripCycleIdx = (tripCycleIdx + 1) % 4;
@@ -468,11 +459,11 @@ final class MotoGp {
             });
             LayoutParams trlp = new LayoutParams(-2, -2);
             trlp.gravity = Gravity.TOP | Gravity.LEFT;
-            trlp.leftMargin = px(8);
-            trlp.topMargin = px(4);
+            trlp.leftMargin = px(6);
+            trlp.topMargin = px(3);
             clusterBox.addView(btnTrip, trlp);
 
-            // Banner prioritario de fotomultas (base del cluster)
+            // Banner prioritario de fotomultas
             buildCamBanner(c);
             LayoutParams cblp = new LayoutParams(-1, -2);
             cblp.gravity = Gravity.BOTTOM;
@@ -481,15 +472,15 @@ final class MotoGp {
 
             leftCol.addView(clusterBox, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-            // 2. Fila de Telemetria OBD2 (56 dp)
+            // 2. Fila de Telemetria OBD2 (56 dp, etiquetas 1 sola linea sin recortes)
             LinearLayout obdRow = buildObdRow(c);
             LinearLayout.LayoutParams orlp = new LinearLayout.LayoutParams(-1, px(56));
             orlp.topMargin = px(6);
             leftCol.addView(obdRow, orlp);
 
-            // 3. Dock inferior guantes (54 dp)
+            // 3. Dock inferior guantes (52 dp, limpio sin emojis)
             LinearLayout dock = buildGloveDock(c);
-            LinearLayout.LayoutParams dklp = new LinearLayout.LayoutParams(-1, px(54));
+            LinearLayout.LayoutParams dklp = new LinearLayout.LayoutParams(-1, px(52));
             dklp.topMargin = px(6);
             leftCol.addView(dock, dklp);
 
@@ -500,7 +491,6 @@ final class MotoGp {
             rightCol.setOrientation(LinearLayout.VERTICAL);
             rightCol.setVisibility(GONE);
 
-            // Tarjeta de proximo giro (64 dp)
             turnCard = new LinearLayout(c);
             turnCard.setOrientation(LinearLayout.HORIZONTAL);
             turnCard.setGravity(Gravity.CENTER_VERTICAL);
@@ -509,24 +499,24 @@ final class MotoGp {
                 @Override public void onClick(View v) { if (host != null) host.onOpenNavSearch(); }
             });
 
-            turnArrow = mkText(c, "🔍", 22f, true);
+            turnArrow = mkText(c, "→", 22f, true);
             turnArrow.setGravity(Gravity.CENTER);
-            turnCard.addView(turnArrow, new LinearLayout.LayoutParams(px(40), px(40)));
+            turnCard.addView(turnArrow, new LinearLayout.LayoutParams(px(38), px(38)));
 
             LinearLayout tcol = new LinearLayout(c);
             tcol.setOrientation(LinearLayout.VERTICAL);
             tcol.setPadding(px(10), 0, 0, 0);
-            turnDist = mkText(c, "Ir a…", 17f, true);
-            turnStreet = mkText(c, "Tocar para buscar destino", 12f, true);
+            turnDist = mkText(c, "IR A...", 16f, true);
+            turnDist.setSingleLine(true);
+            turnStreet = mkText(c, "Tocar para buscar destino", 11.5f, true);
             turnStreet.setSingleLine(true);
             turnStreet.setEllipsize(TextUtils.TruncateAt.END);
             tcol.addView(turnDist);
             tcol.addView(turnStreet);
             turnCard.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            rightCol.addView(turnCard, new LinearLayout.LayoutParams(-1, px(62)));
+            rightCol.addView(turnCard, new LinearLayout.LayoutParams(-1, px(58)));
 
-            // Contenedor Mapa Hibrido (Google Maps SDK / OSM Offline)
             mapBox = new FrameLayout(c);
             mapBox.setFocusable(false);
             mapBox.setFocusableInTouchMode(false);
@@ -536,8 +526,9 @@ final class MotoGp {
             mapSlot.setFocusableInTouchMode(false);
             mapBox.addView(mapSlot, new LayoutParams(-1, -1));
 
-            mapSourceTag = mkText(c, "GOOGLE MAPS · TRÁFICO VIVO", 10f, true);
+            mapSourceTag = mkText(c, "GOOGLE MAPS · TRÁFICO", 9.5f, true);
             mapSourceTag.setTextColor(0xFFFFFFFF);
+            mapSourceTag.setSingleLine(true);
             mapSourceTag.setPadding(px(8), px(3), px(8), px(3));
             mapSourceTag.setBackground(boxBg(0xCC000000, 0xFF35445A, 6, 1));
             LayoutParams mslp = new LayoutParams(-2, -2);
@@ -545,16 +536,16 @@ final class MotoGp {
             mslp.setMargins(px(8), px(8), 0, 0);
             mapBox.addView(mapSourceTag, mslp);
 
-            // FABs flotantes para guantes (Buscar, Centrar, OBD)
+            // Botones flotantes limpios (sin emojis)
             LinearLayout fabs = new LinearLayout(c);
             fabs.setOrientation(LinearLayout.HORIZONTAL);
-            fabSearch = mkFab(c, "🔍", new OnClickListener() {
+            fabSearch = mkFab(c, "IR A", new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onOpenNavSearch(); }
             });
             fabCenter = mkFab(c, "◎", new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onRecenterMap(); }
             });
-            fabObd = mkFab(c, "⚙ OBD", new OnClickListener() {
+            fabObd = mkFab(c, "OBD", new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_DIAG, dayMode); }
             });
             fabs.addView(fabSearch, fabLp(false));
@@ -574,17 +565,18 @@ final class MotoGp {
         }
 
         private TextView mkFab(Context c, String label, OnClickListener l) {
-            TextView b = mkText(c, label, 12.5f, true);
+            TextView b = mkText(c, label, 11.5f, true);
             b.setTextColor(0xFFFFFFFF);
             b.setGravity(Gravity.CENTER);
-            b.setPadding(px(12), 0, px(12), 0);
-            b.setBackground(boxBg(0xEB0C1017, 0xFF39465C, 10, 2));
+            b.setSingleLine(true);
+            b.setPadding(px(11), 0, px(11), 0);
+            b.setBackground(boxBg(0xEB0C1017, 0xFF39465C, 10, 1.5f));
             b.setOnClickListener(l);
             return b;
         }
 
         private LinearLayout.LayoutParams fabLp(boolean gap) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(42));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(38));
             if (gap) lp.leftMargin = px(6);
             return lp;
         }
@@ -604,20 +596,22 @@ final class MotoGp {
             circ.setColor(0xFFFFFFFF);
             circ.setStroke(px(4), 0xFFD90429);
             camLimitBadge.setBackground(circ);
-            camBanner.addView(camLimitBadge, new LinearLayout.LayoutParams(px(42), px(42)));
+            camBanner.addView(camLimitBadge, new LinearLayout.LayoutParams(px(40), px(40)));
 
             LinearLayout info = new LinearLayout(c);
             info.setOrientation(LinearLayout.VERTICAL);
             info.setPadding(px(10), 0, px(10), 0);
-            camTitle = mkText(c, "FOTOMULTA ADELANTE", 13.5f, true);
-            camSub = mkText(c, "", 11.5f, true);
+            camTitle = mkText(c, "FOTOMULTA ADELANTE", 13f, true);
+            camTitle.setSingleLine(true);
+            camSub = mkText(c, "", 11f, true);
             camSub.setSingleLine(true);
             camSub.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(camTitle);
             info.addView(camSub);
             camBanner.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            camDist = mkText(c, "180 m", 19f, true);
+            camDist = mkText(c, "180 m", 18f, true);
+            camDist.setSingleLine(true);
             camBanner.addView(camDist);
         }
 
@@ -625,17 +619,20 @@ final class MotoGp {
             LinearLayout row = new LinearLayout(c);
             row.setOrientation(LinearLayout.HORIZONTAL);
 
-            // 1. Combustible Virtual (weight 1.45, barra grafica + % abajo, SIN litros)
+            // 1. Combustible Virtual (weight 1.45, barra + %, sin emojis ni litros)
             cardFuel = new LinearLayout(c);
             cardFuel.setOrientation(LinearLayout.VERTICAL);
-            cardFuel.setPadding(px(10), px(5), px(10), px(5));
+            cardFuel.setGravity(Gravity.CENTER_VERTICAL);
+            cardFuel.setPadding(px(9), px(4), px(9), px(4));
             cardFuel.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_MOTO, dayMode); }
             });
             LinearLayout fTop = new LinearLayout(c);
             fTop.setOrientation(LinearLayout.HORIZONTAL);
-            fuelLbl = mkText(c, "⛽ COMBUSTIBLE", 10f, true);
-            fuelStatus = mkText(c, "OK", 10f, true);
+            fuelLbl = mkText(c, "COMBUSTIBLE", 9.5f, true);
+            fuelLbl.setSingleLine(true);
+            fuelStatus = mkText(c, "OK", 9.5f, true);
+            fuelStatus.setSingleLine(true);
             fTop.addView(fuelLbl, new LinearLayout.LayoutParams(0, -2, 1f));
             fTop.addView(fuelStatus);
             cardFuel.addView(fTop);
@@ -643,60 +640,70 @@ final class MotoGp {
             fuelBarTrack = new FrameLayout(c);
             fuelBarFill = new View(c);
             fuelBarTrack.addView(fuelBarFill, new LayoutParams(px(60), -1));
-            LinearLayout.LayoutParams ftlp = new LinearLayout.LayoutParams(-1, px(10));
-            ftlp.topMargin = px(3);
-            ftlp.bottomMargin = px(3);
+            LinearLayout.LayoutParams ftlp = new LinearLayout.LayoutParams(-1, px(9));
+            ftlp.topMargin = px(4);
+            ftlp.bottomMargin = px(4);
             cardFuel.addView(fuelBarTrack, ftlp);
 
             LinearLayout fBot = new LinearLayout(c);
             fBot.setOrientation(LinearLayout.HORIZONTAL);
             fuelPctText = mkText(c, "75%", 11.5f, true);
-            fuelTag = mkText(c, "VIRTUAL", 9.5f, true);
+            fuelPctText.setSingleLine(true);
+            fuelTag = mkText(c, "VIRTUAL", 9f, true);
+            fuelTag.setSingleLine(true);
             fBot.addView(fuelPctText, new LinearLayout.LayoutParams(0, -2, 1f));
             fBot.addView(fuelTag);
             cardFuel.addView(fBot);
             row.addView(cardFuel, new LinearLayout.LayoutParams(0, -1, 1.45f));
 
-            // 2. Aceite SOCS (weight 1.0)
+            // 2. Aceite SOCS (etiqueta 1 linea -> valor nunca se recorta en 55%)
             cardOil = new LinearLayout(c);
             cardOil.setOrientation(LinearLayout.VERTICAL);
-            cardOil.setPadding(px(10), px(5), px(10), px(5));
+            cardOil.setGravity(Gravity.CENTER_VERTICAL);
+            cardOil.setPadding(px(9), px(4), px(9), px(4));
             cardOil.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_MOTO, dayMode); }
             });
             LinearLayout oTop = new LinearLayout(c);
             oTop.setOrientation(LinearLayout.HORIZONTAL);
-            oilLbl = mkText(c, "ACEITE SOCS", 10f, true);
-            oilStatus = mkText(c, "OK", 10f, true);
+            oilLbl = mkText(c, "ACEITE", 9.5f, true);
+            oilLbl.setSingleLine(true);
+            oilStatus = mkText(c, "GPS", 9.5f, true);
+            oilStatus.setSingleLine(true);
             oTop.addView(oilLbl, new LinearLayout.LayoutParams(0, -2, 1f));
             oTop.addView(oilStatus);
             cardOil.addView(oTop);
-            oilVal = mkText(c, "-- °C", 17f, true);
-            oilVal.setPadding(0, px(4), 0, 0);
+            oilVal = mkText(c, "-- °C", 16.5f, true);
+            oilVal.setSingleLine(true);
+            oilVal.setPadding(0, px(3), 0, 0);
             cardOil.addView(oilVal);
             LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, -1, 1f);
-            olp.leftMargin = px(7);
+            olp.leftMargin = px(6);
             row.addView(cardOil, olp);
 
-            // 3. Bateria (weight 1.0)
+            // 3. Bateria
             cardBat = new LinearLayout(c);
             cardBat.setOrientation(LinearLayout.VERTICAL);
-            cardBat.setPadding(px(10), px(5), px(10), px(5));
+            cardBat.setGravity(Gravity.CENTER_VERTICAL);
+            cardBat.setPadding(px(9), px(4), px(9), px(4));
             cardBat.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_MOTO, dayMode); }
             });
             LinearLayout bTop = new LinearLayout(c);
             bTop.setOrientation(LinearLayout.HORIZONTAL);
-            batLbl = mkText(c, "BATERÍA", 10f, true);
-            batStatus = mkText(c, "OK", 10f, true);
+            batLbl = mkText(c, "BATERÍA", 9.5f, true);
+            batLbl.setSingleLine(true);
+            batStatus = mkText(c, "GPS", 9.5f, true);
+            batStatus.setSingleLine(true);
             bTop.addView(batLbl, new LinearLayout.LayoutParams(0, -2, 1f));
             bTop.addView(batStatus);
             cardBat.addView(bTop);
-            batVal = mkText(c, "-- V", 17f, true);
-            batVal.setPadding(0, px(4), 0, 0);
+            batVal = mkText(c, "-- V", 16.5f, true);
+            batVal.setSingleLine(true);
+            batVal.setPadding(0, px(3), 0, 0);
             cardBat.addView(batVal);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -1, 1f);
-            blp.leftMargin = px(7);
+            blp.leftMargin = px(6);
             row.addView(cardBat, blp);
 
             return row;
@@ -706,17 +713,17 @@ final class MotoGp {
             LinearLayout dock = new LinearLayout(c);
             dock.setOrientation(LinearLayout.HORIZONTAL);
 
-            // 1. Musica Play/Pausa (weight 1.55, borde cian)
+            // 1. Musica Play/Pausa (weight 1.45)
             btnMusicPlay = new LinearLayout(c);
             btnMusicPlay.setOrientation(LinearLayout.HORIZONTAL);
             btnMusicPlay.setGravity(Gravity.CENTER_VERTICAL);
-            btnMusicPlay.setPadding(px(10), 0, px(10), 0);
+            btnMusicPlay.setPadding(px(9), 0, px(8), 0);
             btnMusicPlay.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onMediaPlayPause(); }
             });
 
-            musicIcon = mkText(c, "▶", 17f, true);
-            musicIcon.setPadding(0, 0, px(8), 0);
+            musicIcon = mkText(c, "▶", 15f, true);
+            musicIcon.setPadding(0, 0, px(7), 0);
             btnMusicPlay.addView(musicIcon);
 
             LinearLayout mCol = new LinearLayout(c);
@@ -724,13 +731,14 @@ final class MotoGp {
             LinearLayout mTop = new LinearLayout(c);
             mTop.setOrientation(LinearLayout.HORIZONTAL);
             mTop.setGravity(Gravity.CENTER_VERTICAL);
-            musicStateTxt = mkText(c, "PAUSA", 10f, true);
+            musicStateTxt = mkText(c, "PAUSA", 9.5f, true);
+            musicStateTxt.setSingleLine(true);
             mTop.addView(musicStateTxt);
 
             LinearLayout eqBox = new LinearLayout(c);
             eqBox.setOrientation(LinearLayout.HORIZONTAL);
             eqBox.setGravity(Gravity.BOTTOM);
-            eqBox.setPadding(px(5), 0, 0, 0);
+            eqBox.setPadding(px(4), 0, 0, 0);
             for (int i = 0; i < 3; i++) {
                 View b = new View(c);
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(px(2.5f), px(4));
@@ -738,28 +746,29 @@ final class MotoGp {
                 eqBox.addView(b, elp);
                 eqBars[i] = b;
             }
-            mTop.addView(eqBox, new LinearLayout.LayoutParams(-2, px(11)));
+            mTop.addView(eqBox, new LinearLayout.LayoutParams(-2, px(10)));
             mCol.addView(mTop);
 
-            musicTrack = mkText(c, "Sin música", 12f, true);
+            musicTrack = mkText(c, "Sin música", 11.5f, true);
             musicTrack.setSingleLine(true);
             musicTrack.setEllipsize(TextUtils.TruncateAt.END);
             mCol.addView(musicTrack);
             btnMusicPlay.addView(mCol, new LinearLayout.LayoutParams(0, -2, 1f));
-            dock.addView(btnMusicPlay, new LinearLayout.LayoutParams(0, -1, 1.55f));
+            dock.addView(btnMusicPlay, new LinearLayout.LayoutParams(0, -1, 1.45f));
 
-            // 2. Siguiente pista (weight 0.80)
-            btnMusicNext = mkText(c, "⏭ SIG.", 13f, true);
+            // 2. Siguiente pista (weight 0.68, sin emoji)
+            btnMusicNext = mkText(c, "SIG.", 12f, true);
             btnMusicNext.setGravity(Gravity.CENTER);
+            btnMusicNext.setSingleLine(true);
             btnMusicNext.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onMediaNext(); }
             });
-            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -1, 0.80f);
-            nlp.leftMargin = px(7);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -1, 0.68f);
+            nlp.leftMargin = px(6);
             dock.addView(btnMusicNext, nlp);
 
-            // 3. Conmutador de Cluster (weight 1.15, borde amarillo, logica vista destino)
-            btnClusterMode = mkText(c, "🍄 MARIO SMB3", 12.5f, true);
+            // 3. Conmutador de Cluster (weight 0.92, sin emoji, nunca se recorta)
+            btnClusterMode = mkText(c, "MARIO", 12f, true);
             btnClusterMode.setGravity(Gravity.CENTER);
             btnClusterMode.setSingleLine(true);
             btnClusterMode.setOnClickListener(new OnClickListener() {
@@ -769,19 +778,19 @@ final class MotoGp {
                     applyClusterMode();
                 }
             });
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -1, 1.15f);
-            clp.leftMargin = px(7);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -1, 0.92f);
+            clp.leftMargin = px(6);
             dock.addView(btnClusterMode, clp);
 
-            // 4. Conmutador de Mapa (weight 0.95, borde cian)
-            btnToggleMap = mkText(c, "🗺 MAPA", 12.5f, true);
+            // 4. Conmutador de Mapa (weight 0.98, sin emoji, nunca se recorta)
+            btnToggleMap = mkText(c, "MAPA", 12f, true);
             btnToggleMap.setGravity(Gravity.CENTER);
             btnToggleMap.setSingleLine(true);
             btnToggleMap.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { toggleMap(); }
             });
-            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, -1, 0.95f);
-            mlp.leftMargin = px(7);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, -1, 0.98f);
+            mlp.leftMargin = px(6);
             dock.addView(btnToggleMap, mlp);
 
             return dock;
@@ -799,53 +808,69 @@ final class MotoGp {
             boolean isMario = (clusterMode == 1);
             tftView.setVisibility(isMario ? GONE : VISIBLE);
             marioHolder.setVisibility(isMario ? VISIBLE : GONE);
-            // Boton muestra siempre la vista DESTINO
-            btnClusterMode.setText(isMario ? "🏁 TFT" : "🍄 MARIO SMB3");
+            btnClusterMode.setText(isMario ? "TFT" : "MARIO");
         }
 
         void toggleMap() {
             setMapVisible(!mapVisible);
         }
 
+        /**
+         * Transicion GPU fluida sin redimensionar MapView 60 veces/seg:
+         * aplica el split 55/45 una sola vez, desliza rightCol por GPU (translationX + alpha)
+         * y deja que MotoClusterView interpole suavemente mapMix en Canvas a 60 FPS.
+         */
         void setMapVisible(boolean show) {
             if (mapVisible == show) return;
             mapVisible = show;
-            btnToggleMap.setText(mapVisible ? "🗺 OCULTAR" : "🗺 MAPA");
+            btnToggleMap.setText(mapVisible ? "OCULTAR" : "MAPA");
+            rightCol.animate().cancel();
+
             if (mapVisible) {
+                setSplitWeights(55f, 45f, px(8));
                 rightCol.setVisibility(VISIBLE);
+                int slidePx = Math.max(px(180), Math.round(mainArea.getWidth() * 0.45f));
+                rightCol.setTranslationX(slidePx);
+                rightCol.setAlpha(0f);
+                tftView.setMapMixTarget(1f);
                 if (host != null) host.onMapSlotChanged(true, mapSlot);
+                rightCol.animate()
+                    .translationX(0f)
+                    .alpha(1f)
+                    .setDuration(240L)
+                    .setInterpolator(decel)
+                    .start();
+            } else {
+                tftView.setMapMixTarget(0f);
+                int slidePx = Math.max(px(180), rightCol.getWidth());
+                rightCol.animate()
+                    .translationX(slidePx)
+                    .alpha(0f)
+                    .setDuration(200L)
+                    .setInterpolator(decel)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            if (!mapVisible) {
+                                rightCol.setVisibility(GONE);
+                                rightCol.setTranslationX(0f);
+                                setSplitWeights(100f, 0f, 0);
+                                if (host != null) host.onMapSlotChanged(false, mapSlot);
+                            }
+                        }
+                    })
+                    .start();
             }
-            if (mapAnim != null) mapAnim.cancel();
-            mapAnim = ValueAnimator.ofFloat(mapMix, mapVisible ? 1f : 0f);
-            mapAnim.setDuration(320L);
-            mapAnim.setInterpolator(new DecelerateInterpolator());
-            mapAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override public void onAnimationUpdate(ValueAnimator a) {
-                    mapMix = (Float) a.getAnimatedValue();
-                    applyMapLayout(mapMix);
-                    if (!mapVisible && mapMix <= 0.01f) {
-                        rightCol.setVisibility(GONE);
-                        if (host != null) host.onMapSlotChanged(false, mapSlot);
-                    }
-                }
-            });
-            mapAnim.start();
         }
 
-        private void applyMapLayout(float mix) {
-            float rightW = mix * 45f;
-            float leftW = 100f - rightW;
+        private void setSplitWeights(float leftW, float rightW, int marginLeftPx) {
             LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) leftCol.getLayoutParams();
             llp.weight = leftW;
             leftCol.setLayoutParams(llp);
 
             LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) rightCol.getLayoutParams();
             rlp.weight = rightW;
-            rlp.leftMargin = Math.round(mix * px(8));
+            rlp.leftMargin = marginLeftPx;
             rightCol.setLayoutParams(rlp);
-            rightCol.setAlpha(mix > 0.02f ? Math.min(1f, mix * 1.25f) : 0f);
-
-            tftView.setMapMix(mix);
         }
 
         FrameLayout getMapSlot() { return mapSlot; }
@@ -881,7 +906,7 @@ final class MotoGp {
             btnDayNight.setBackground(boxBg(bgCard, border, 8, 1));
             btnDayNight.setTextColor(txt);
             String prefM = tel.getDayModePref();
-            btnDayNight.setText("auto".equals(prefM) ? (day ? "☀ AUTO" : "🌙 AUTO") : (day ? "☀ DÍA" : "🌙 NOCHE"));
+            btnDayNight.setText("auto".equals(prefM) ? "AUTO" : (day ? "DÍA" : "NOCHE"));
 
             btnApps.setBackground(boxBg(bgCard, border, 8, 1));
             btnApps.setTextColor(txt);
@@ -936,45 +961,41 @@ final class MotoGp {
             syncAll();
         }
 
-        /** Actualiza todos los indicadores en vivo desde MotoTelemetry. */
         void syncAll() {
             int green = dayMode ? 0xFF14963F : 0xFF35E26B;
             int amber = dayMode ? 0xFFD48200 : 0xFFFFB020;
             int red = dayMode ? 0xFFD90429 : 0xFFFF2A3C;
             int dim = dayMode ? 0xFF3D4859 : 0xFF9AA7BC;
 
-            // OBD pill & MIL
             GradientDrawable dotBg = new GradientDrawable();
             dotBg.setShape(GradientDrawable.OVAL);
             dotBg.setColor(tel.obdConnected ? green : 0xFF738096);
             obdDot.setBackground(dotBg);
-            obdText.setText(tel.obdConnected ? "OBD2 2S" : "SOLO GPS");
+            obdText.setText(tel.obdConnected ? "OBD2" : "GPS");
             if (tel.milActive) {
-                pillMil.setText("⚠ MIL " + tel.dtcCode);
+                pillMil.setText("MIL " + tel.dtcCode);
                 pillMil.setVisibility(VISIBLE);
             } else {
                 pillMil.setVisibility(GONE);
             }
 
-            // Cluster TFT + Mario real
             tftView.setTelemetry(tel.speedKmh, tel.rpm, tel.rpmEstimated, tel.gear, tel.speedLimit, tel.shiftLightRpm);
             marioView.setSpeedKmh(tel.speedKmh);
             marioHudSpd.setText(Math.round(tel.speedKmh) + " KM/H");
             marioHudGear.setText("MARCHA " + tel.gear);
 
-            // Trip label
             updateTripLabel();
 
-            // Combustible Virtual (barra + % sin litros)
+            // Combustible Virtual (barra + %, sin litros)
             int f = Math.round(tel.fuelPct);
             fuelPctText.setText(f + "%");
-            int trackW = fuelBarTrack.getWidth() > 0 ? fuelBarTrack.getWidth() : px(120);
+            int trackW = fuelBarTrack.getWidth() > 0 ? fuelBarTrack.getWidth() : px(110);
             LayoutParams flp = (LayoutParams) fuelBarFill.getLayoutParams();
             flp.width = Math.max(0, Math.round(trackW * (f / 100f)));
             fuelBarFill.setLayoutParams(flp);
             if (f <= 18) {
                 fuelBarFill.setBackgroundColor(red);
-                fuelStatus.setText("RESERVA");
+                fuelStatus.setText("RES");
                 fuelStatus.setTextColor(red);
             } else if (f <= 32) {
                 fuelBarFill.setBackgroundColor(amber);
@@ -990,8 +1011,8 @@ final class MotoGp {
             if (tel.obdConnected && !Float.isNaN(tel.oilTempC)) {
                 int ot = Math.round(tel.oilTempC);
                 oilVal.setText(ot + " °C");
-                if (ot >= 115) { oilStatus.setText("CRÍTICO"); oilStatus.setTextColor(red); }
-                else if (ot >= 104) { oilStatus.setText("CALIENTE"); oilStatus.setTextColor(amber); }
+                if (ot >= 115) { oilStatus.setText("CRIT"); oilStatus.setTextColor(red); }
+                else if (ot >= 104) { oilStatus.setText("ALTO"); oilStatus.setTextColor(amber); }
                 else { oilStatus.setText("OK"); oilStatus.setTextColor(dim); }
             } else {
                 oilVal.setText("-- °C");
@@ -1011,13 +1032,12 @@ final class MotoGp {
                 batStatus.setTextColor(dim);
             }
 
-            // Mensajes sin leer
             int un = MsgCenter.unreadCount();
             if (un > 0) {
-                pillMsg.setText("💬 " + un);
+                pillMsg.setText("MSG " + un);
                 pillMsg.setVisibility(VISIBLE);
             } else if (!MsgCenter.snapshot().isEmpty()) {
-                pillMsg.setText("💬");
+                pillMsg.setText("MSG");
                 pillMsg.setVisibility(VISIBLE);
             } else {
                 pillMsg.setVisibility(GONE);
@@ -1036,15 +1056,18 @@ final class MotoGp {
         void updateWeatherAndPico(String cityTemp, PicoYPlaca.Result pp) {
             StringBuilder sb = new StringBuilder();
             if (cityTemp != null && cityTemp.length() > 0) sb.append(cityTemp);
-            if (pp != null && pp.label != null && pp.label.length() > 0) {
+            if (pp != null) {
+                String shortPp = pp.state == PicoYPlaca.BAN ? "P&P HOY"
+                    : pp.state == PicoYPlaca.WARN ? "P&P PRONTO"
+                    : "Libre";
                 if (sb.length() > 0) sb.append(" · ");
-                sb.append(pp.label);
+                sb.append(shortPp);
             }
             if (sb.length() > 0) pillWeather.setText(sb.toString());
         }
 
         void updateNav(String arrow, String dist, String street, boolean isGoogle) {
-            mapSourceTag.setText(isGoogle ? "GOOGLE MAPS · TRÁFICO VIVO" : "OSM OFFLINE · FALLBACK");
+            mapSourceTag.setText(isGoogle ? "GOOGLE MAPS · TRÁFICO" : "OSM OFFLINE · FALLBACK");
             if (dist != null && dist.length() > 0) {
                 String a = (arrow != null && arrow.length() > 0) ? arrow : "↑";
                 turnArrow.setText(a);
@@ -1052,10 +1075,10 @@ final class MotoGp {
                 turnStreet.setText(street != null ? street : "");
                 pillNavTop.setText(a + " " + dist + (street != null && street.length() > 0 ? " " + street : ""));
             } else {
-                turnArrow.setText("🔍");
-                turnDist.setText("Ir a…");
+                turnArrow.setText("→");
+                turnDist.setText("IR A...");
                 turnStreet.setText("Tocar para buscar destino");
-                pillNavTop.setText(mapVisible ? "🗺 OCULTAR" : "🗺 MAPA");
+                pillNavTop.setText(mapVisible ? "OCULTAR" : "MAPA");
             }
         }
 
@@ -1081,10 +1104,10 @@ final class MotoGp {
             camLimitBadge.setText(String.valueOf(alert.maxSpeedKmh > 0 ? alert.maxSpeedKmh : 50));
             camDist.setText(Math.max(0, Math.round(alert.distM)) + " m");
             if (alert.level == SpeedCameraMonitor.ALERT_RED) {
-                camTitle.setText(alert.overSpeed ? "¡EXCESO DE VELOCIDAD! FOTOMULTA" : "¡FOTOMULTA MUY CERCA!");
+                camTitle.setText(alert.overSpeed ? "EXCESO DE VELOCIDAD · FOTOMULTA" : "FOTOMULTA MUY CERCA");
                 camSub.setText("Vas a " + Math.round(tel.speedKmh) + " km/h · Límite " + alert.maxSpeedKmh + " km/h");
             } else {
-                camTitle.setText("FOTOMULTA ADELANTE · VELOCIDAD OK");
+                camTitle.setText("FOTOMULTA ADELANTE · OK");
                 camSub.setText((alert.label != null && alert.label.length() > 0 ? alert.label + " · " : "") + "Límite " + alert.maxSpeedKmh + " km/h");
             }
             styleCamBanner(alert);
@@ -1111,7 +1134,7 @@ final class MotoGp {
                 msgBanner = new MsgCenter.BannerView(ctx, dp, true);
                 LayoutParams lp = new LayoutParams(-1, -2);
                 lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                lp.setMargins(px(16), px(44), px(16), 0);
+                lp.setMargins(px(16), px(42), px(16), 0);
                 addView(msgBanner, lp);
             }
             msgBanner.bringToFront();
@@ -1130,7 +1153,7 @@ final class MotoGp {
                     if (lvl >= 0 && sc > 0) pct = Math.round(lvl * 100f / sc);
                 }
             } catch (Throwable ignored) { }
-            pillClock.setText(pct >= 0 ? (hhmm + " · 🔋 " + pct + "%") : hhmm);
+            pillClock.setText(pct >= 0 ? (hhmm + " · " + pct + "%") : hhmm);
         }
 
         private TextView mkText(Context c, String s, float sp, boolean bold) {

@@ -10,11 +10,10 @@ import android.view.View;
 
 /**
  * Clúster 2D plano de alto rendimiento para Moto GP (Edicion TFT).
- * - Tacometro curvo-conico (tapered) 0->3 arco C1 + 3->10 recta ascendente con corte inclinado.
+ * - Renderizado en coordenadas dp (escalado exacto 1:1 en pantallas 1x, 2x y 3x como Lenovo Z5).
+ * - Tabla precalculada (LUT de 101 puntos) para la curva tapered: CERO Math.pow/sin/cos y CERO new en onDraw() -> 60 FPS reales.
  * - Acabado metalico hielo en 3 bandas planas, zona 8-9k ambar, 9-10k rojo, Shift-Light e Ignition Sweep.
  * - Zona interior con anti-colision exacta via Paint.measureText() y pulso de limite de velocidad.
- * - Transicion fluida mapMix (0.0f = 100% cluster, 1.0f = split-screen 55/45 con mapa).
- * - CERO asignaciones (new) dentro de onDraw(), sin blur ni shaders.
  */
 final class MotoClusterView extends View {
 
@@ -25,6 +24,7 @@ final class MotoClusterView extends View {
     private static final float SIN_SLOPE = (float) Math.sin(SLOPE_ANGLE);
     private static final float TAN_NEG_SLOPE = (float) Math.tan(-SLOPE_ANGLE);
 
+    private static final int LUT_N = 100; // indices 0..100 -> u = 0.0..10.0 paso 0.1
     private static final String[] SCALE_NUMS = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" };
     private static final String[] SPEED_STRS = new String[301];
     private static final String[] LIMIT_STRS = new String[201];
@@ -34,9 +34,7 @@ final class MotoClusterView extends View {
         for (int i = 0; i < LIMIT_STRS.length; i++) LIMIT_STRS[i] = Integer.toString(i);
     }
 
-    private static final class Sample {
-        float x, y, nx, ny, tx, ty, sx, sy, width;
-    }
+    private final float dp;
 
     // Objetos graficos pre-asignados (CERO new en onDraw)
     private final Paint pFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -57,13 +55,17 @@ final class MotoClusterView extends View {
     private final float[] ptsInX = new float[64];
     private final float[] ptsInY = new float[64];
 
-    private final Sample sTmp = new Sample();
-    private final Sample s0Tmp = new Sample();
-    private final Sample sTip = new Sample();
-    private final Sample sMid = new Sample();
+    // Tabla precalculada de la curva (recalculada solo si cambia W, H o mapMix)
+    private final float[] lutX = new float[LUT_N + 1];
+    private final float[] lutY = new float[LUT_N + 1];
+    private final float[] lutSx = new float[LUT_N + 1];
+    private final float[] lutSy = new float[LUT_N + 1];
+    private final float[] lutW = new float[LUT_N + 1];
+    private float cachedW = -1f, cachedH = -1f, cachedMix = -1f;
+    private float gCx, gR, gRailGap, gRailThick;
 
-    // Parametros geometricos de curva recalculados por frame (primitivos, sin heap)
-    private float gCx, gCy, gR, gLx0, gLy0, gLineLen, gWMin, gWMax, gRailGap, gRailThick;
+    // Buffer de muestra interpolada (primitivos reutilizables)
+    private float sX, sY, sSx, sSy, sW;
 
     // Estado de animacion y telemetria
     private float targetSpeed;
@@ -77,9 +79,11 @@ final class MotoClusterView extends View {
     private int speedLimit = 50;
     private float limitScale = 1.0f;
     private int shiftLightRpm = 9200;
+    private float targetMapMix;
     private float mapMix;
     private boolean dayMode;
 
+    private boolean sweepPending;
     private boolean sweepActive;
     private float sweepTime;
     private long lastFrameMs;
@@ -87,6 +91,7 @@ final class MotoClusterView extends View {
 
     MotoClusterView(Context context) {
         super(context);
+        this.dp = context.getResources().getDisplayMetrics().density;
         setFocusable(false);
         setFocusableInTouchMode(false);
         setWillNotDraw(false);
@@ -125,7 +130,7 @@ final class MotoClusterView extends View {
 
     void setTelemetry(float spdKmh, float rpmVal, boolean estimated, String gearStr, int limitKmh, int shiftRpm) {
         targetSpeed = spdKmh < 0f ? 0f : (spdKmh > 300f ? 300f : spdKmh);
-        if (!sweepActive) {
+        if (!sweepActive && !sweepPending) {
             targetRpm = rpmVal < 0f ? 0f : (rpmVal > 10500f ? 10500f : rpmVal);
         }
         rpmEstimated = estimated;
@@ -140,12 +145,10 @@ final class MotoClusterView extends View {
         ensureAnimating();
     }
 
-    void setMapMix(float mix) {
-        float m = mix < 0f ? 0f : (mix > 1f ? 1f : mix);
-        if (Math.abs(m - mapMix) > 0.0005f) {
-            mapMix = m;
-            invalidate();
-        }
+    /** Anima suavemente el factor mapMix (0 = 100% cluster, 1 = split-screen 55/45) dentro del Canvas a 60 FPS. */
+    void setMapMixTarget(float mix) {
+        targetMapMix = mix < 0f ? 0f : (mix > 1f ? 1f : mix);
+        ensureAnimating();
     }
 
     void setDayMode(boolean day) {
@@ -156,15 +159,17 @@ final class MotoClusterView extends View {
     }
 
     void startIgnitionSweep() {
-        sweepActive = true;
-        sweepTime = 0f;
-        displayRpm = 0f;
-        targetRpm = 0f;
-        ensureAnimating();
+        if (isAttachedToWindow() && getVisibility() == VISIBLE) {
+            sweepPending = false;
+            sweepActive = true;
+            sweepTime = 0f;
+            displayRpm = 0f;
+            targetRpm = 0f;
+            ensureAnimating();
+        } else {
+            sweepPending = true;
+        }
     }
-
-    float getDisplaySpeed() { return displaySpeed; }
-    float getDisplayRpm() { return displayRpm; }
 
     private void ensureAnimating() {
         if (!animRunning && isAttachedToWindow() && getVisibility() == VISIBLE) {
@@ -177,11 +182,30 @@ final class MotoClusterView extends View {
     private void stopAnimating() {
         animRunning = false;
         removeCallbacks(frameLoop);
+        removeCallbacks(delayedSweep);
     }
+
+    private final Runnable delayedSweep = new Runnable() {
+        @Override public void run() {
+            if (isAttachedToWindow() && getVisibility() == VISIBLE) {
+                sweepPending = false;
+                sweepActive = true;
+                sweepTime = 0f;
+                displayRpm = 0f;
+                targetRpm = 0f;
+                ensureAnimating();
+            }
+        }
+    };
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        ensureAnimating();
+        if (sweepPending) {
+            removeCallbacks(delayedSweep);
+            postDelayed(delayedSweep, 140L);
+        } else {
+            ensureAnimating();
+        }
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -229,6 +253,14 @@ final class MotoClusterView extends View {
             displaySpeed += spdDiff * (1f - (float) Math.exp(-10.0f * dt));
             if (Math.abs(spdDiff) < 0.05f) displaySpeed = targetSpeed;
 
+            // Transicion fluida mapMix en Canvas (k=12.0, sin tocar View layout!)
+            float mixDiff = targetMapMix - mapMix;
+            if (Math.abs(mixDiff) > 0.002f) {
+                mapMix += mixDiff * (1f - (float) Math.exp(-12.0f * dt));
+            } else {
+                mapMix = targetMapMix;
+            }
+
             if (gearPop > 0f) gearPop = Math.max(0f, gearPop - dt * 3.5f);
 
             boolean overLimit = displaySpeed > speedLimit;
@@ -241,6 +273,7 @@ final class MotoClusterView extends View {
                 || overLimit
                 || displayRpm >= shiftLightRpm
                 || gearPop > 0.005f
+                || Math.abs(targetMapMix - mapMix) > 0.002f
                 || Math.abs(targetRpm - displayRpm) >= 3f
                 || Math.abs(targetSpeed - displaySpeed) >= 0.05f
                 || Math.abs(limitScale - targetLim) >= 0.003f;
@@ -253,87 +286,107 @@ final class MotoClusterView extends View {
         }
     };
 
-    private void computeCurve(float W, float H) {
-        float padLeft = Math.max(38f, W * 0.082f);
-        float padRight = Math.max(24f, W * 0.048f);
-        float padTop = Math.max(28f, H * 0.165f);
-        float padBottom = Math.max(24f, H * 0.125f);
+    private void ensureCurveLut(float W, float H) {
+        if (Math.abs(W - cachedW) < 0.25f && Math.abs(H - cachedH) < 0.25f && Math.abs(mapMix - cachedMix) < 0.002f) {
+            return;
+        }
+        cachedW = W;
+        cachedH = H;
+        cachedMix = mapMix;
 
-        gWMin = Math.max(8f, Math.min(13f, H * 0.052f));
-        gWMax = Math.max(20f, Math.min(34f, H * 0.145f));
-        gRailGap = Math.max(3f, gWMin * 0.34f);
-        gRailThick = Math.max(2.5f, gWMin * 0.30f);
+        float padLeft = Math.max(32f, W * 0.082f);
+        float padRight = Math.max(18f, W * 0.048f);
+        float padTop = Math.max(24f, H * 0.165f);
+        float padBottom = Math.max(20f, H * 0.125f);
+
+        float wMin = Math.max(7.5f, Math.min(12.5f, H * 0.052f));
+        float wMax = Math.max(18f, Math.min(32f, H * 0.145f));
+        gRailGap = Math.max(2.5f, wMin * 0.34f);
+        gRailThick = Math.max(2.2f, wMin * 0.30f);
 
         float x10 = W - padRight;
-        float y10 = padTop + gWMax * 0.5f + gRailGap + gRailThick;
+        float y10 = padTop + wMax * 0.5f + gRailGap + gRailThick;
 
-        float approxLineDx = Math.max(80f, x10 - (padLeft + H * 0.34f));
+        float approxLineDx = Math.max(60f, x10 - (padLeft + H * 0.34f));
         float y3Target = y10 + approxLineDx * TAN_NEG_SLOPE;
 
-        float availCurveH = Math.max(58f, (H - padBottom) - y3Target);
-        float maxRW = Math.max(42f, (W - padLeft - padRight) * (0.20f + mapMix * 0.04f));
+        float availCurveH = Math.max(48f, (H - padBottom) - y3Target);
+        float maxRW = Math.max(36f, (W - padLeft - padRight) * (0.20f + mapMix * 0.04f));
         gR = Math.min(availCurveH / 1.82f, maxRW);
 
-        gCx = padLeft + gR + gWMin * 0.5f + gRailGap + gRailThick;
-        gCy = y3Target + gR * COS_SLOPE;
+        gCx = padLeft + gR + wMin * 0.5f + gRailGap + gRailThick;
+        float gCy = y3Target + gR * COS_SLOPE;
 
-        gLx0 = gCx + (float) Math.cos(A1) * gR;
-        gLy0 = gCy + (float) Math.sin(A1) * gR;
-        float lineDx = Math.max(80f, x10 - gLx0);
-        gLineLen = lineDx / COS_SLOPE;
-    }
+        float lx0 = gCx + (float) Math.cos(A1) * gR;
+        float ly0 = gCy + (float) Math.sin(A1) * gR;
+        float lineDx = Math.max(60f, x10 - lx0);
+        float lineLen = lineDx / COS_SLOPE;
 
-    private void sample(float rpmVal, Sample out) {
-        float u = rpmVal < 0f ? 0f : (rpmVal > 10f ? 10f : rpmVal);
-        float x, y, tx, ty;
-        if (u <= 3.0f) {
-            float frac = u / 3.0f;
-            float a = A0 + (A1 - A0) * frac;
-            float ca = (float) Math.cos(a);
-            float sa = (float) Math.sin(a);
-            x = gCx + ca * gR;
-            y = gCy + sa * gR;
-            tx = -sa;
-            ty = ca;
-        } else {
-            float frac = (u - 3.0f) / 7.0f;
-            float dist = frac * gLineLen;
-            tx = COS_SLOPE;
-            ty = SIN_SLOPE;
-            x = gLx0 + tx * dist;
-            y = gLy0 + ty * dist;
+        for (int i = 0; i <= LUT_N; i++) {
+            float u = i * (10f / LUT_N);
+            float x, y, tx, ty;
+            if (u <= 3.0f) {
+                float a = A0 + (A1 - A0) * (u / 3.0f);
+                float ca = (float) Math.cos(a);
+                float sa = (float) Math.sin(a);
+                x = gCx + ca * gR;
+                y = gCy + sa * gR;
+                tx = -sa;
+                ty = ca;
+            } else {
+                float dist = ((u - 3.0f) / 7.0f) * lineLen;
+                tx = COS_SLOPE;
+                ty = SIN_SLOPE;
+                x = lx0 + tx * dist;
+                y = ly0 + ty * dist;
+            }
+            float nx = ty;
+            float ny = -tx;
+            float width = wMin + (wMax - wMin) * (float) Math.pow(u / 10.0, 1.15);
+            float slant = u <= 3.0f ? 0f : ((u - 3.0f) / 7.0f) * 0.34f;
+
+            lutX[i] = x;
+            lutY[i] = y;
+            lutSx[i] = nx + tx * slant;
+            lutSy[i] = ny + ty * slant;
+            lutW[i] = width;
         }
-        float nx = ty;
-        float ny = -tx;
-        float tW = (float) Math.pow(u / 10.0, 1.15);
-        float width = gWMin + (gWMax - gWMin) * tW;
-        float slant = u <= 3.0f ? 0f : ((u - 3.0f) / 7.0f) * 0.34f;
-
-        out.x = x;
-        out.y = y;
-        out.nx = nx;
-        out.ny = ny;
-        out.tx = tx;
-        out.ty = ty;
-        out.sx = nx + tx * slant;
-        out.sy = ny + ty * slant;
-        out.width = width;
     }
 
-    // Dibuja tramo de cinta entre rpmA y rpmB con offsets lineales (mult*w + add) sin allocations
+    /** Lectura O(1) con interpolacion lineal desde la LUT (CERO trig/pow en onDraw). */
+    private void sampleLut(float rpmVal) {
+        float pos = rpmVal * (LUT_N / 10f);
+        if (pos <= 0f) {
+            sX = lutX[0]; sY = lutY[0]; sSx = lutSx[0]; sSy = lutSy[0]; sW = lutW[0];
+            return;
+        }
+        if (pos >= LUT_N) {
+            sX = lutX[LUT_N]; sY = lutY[LUT_N]; sSx = lutSx[LUT_N]; sSy = lutSy[LUT_N]; sW = lutW[LUT_N];
+            return;
+        }
+        int i0 = (int) pos;
+        int i1 = i0 + 1;
+        float f = pos - i0;
+        sX = lutX[i0] + (lutX[i1] - lutX[i0]) * f;
+        sY = lutY[i0] + (lutY[i1] - lutY[i0]) * f;
+        sSx = lutSx[i0] + (lutSx[i1] - lutSx[i0]) * f;
+        sSy = lutSy[i0] + (lutSy[i1] - lutSy[i0]) * f;
+        sW = lutW[i0] + (lutW[i1] - lutW[i0]) * f;
+    }
+
     private void fillRibbonSpan(Canvas c, float rpmA, float rpmB, int steps,
                                 float outWMult, float outAdd, float inWMult, float inAdd, int color) {
         if (rpmB <= rpmA) return;
         int n = Math.min(63, Math.max(2, steps));
         for (int i = 0; i <= n; i++) {
             float u = rpmA + (rpmB - rpmA) * ((float) i / n);
-            sample(u, sTmp);
-            float oOut = sTmp.width * outWMult + outAdd;
-            float oIn = sTmp.width * inWMult + inAdd;
-            ptsOutX[i] = sTmp.x + sTmp.sx * oOut;
-            ptsOutY[i] = sTmp.y + sTmp.sy * oOut;
-            ptsInX[i] = sTmp.x + sTmp.sx * oIn;
-            ptsInY[i] = sTmp.y + sTmp.sy * oIn;
+            sampleLut(u);
+            float oOut = sW * outWMult + outAdd;
+            float oIn = sW * inWMult + inAdd;
+            ptsOutX[i] = sX + sSx * oOut;
+            ptsOutY[i] = sY + sSy * oOut;
+            ptsInX[i] = sX + sSx * oIn;
+            ptsInY[i] = sY + sSy * oIn;
         }
         ribbonPath.rewind();
         ribbonPath.moveTo(ptsOutX[0], ptsOutY[0]);
@@ -345,9 +398,12 @@ final class MotoClusterView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        float W = getWidth();
-        float H = getHeight();
-        if (W <= 10f || H <= 10f) return;
+        int pw = getWidth(), ph = getHeight();
+        if (pw <= 10 || ph <= 10) return;
+
+        // Trabajamos en espacio dp para escala 1:1 en pantallas 1x, 2x y 3x (Lenovo Z5 480dpi)
+        float W = pw / dp;
+        float H = ph / dp;
 
         long now = SystemClock.uptimeMillis();
         boolean isDay = dayMode;
@@ -356,8 +412,10 @@ final class MotoClusterView extends View {
         int dim = isDay ? 0xFF3D4859 : 0xFF9AA7BC;
 
         canvas.drawColor(bg);
+        canvas.save();
+        canvas.scale(dp, dp);
 
-        computeCurve(W, H);
+        ensureCurveLut(W, H);
         float rpmK = displayRpm / 1000f;
         if (rpmK < 0f) rpmK = 0f;
         if (rpmK > 10f) rpmK = 10f;
@@ -366,20 +424,20 @@ final class MotoClusterView extends View {
         // 1) Carril exterior paralelo
         float rOutAdd = gRailGap + gRailThick;
         float rInAdd = gRailGap;
-        fillRibbonSpan(canvas, 0f, 8f, 44, 0.5f, rOutAdd, 0.5f, rInAdd, isDay ? 0xFF56657A : 0xFFB8CADB);
-        fillRibbonSpan(canvas, 8f, 9f, 8, 0.5f, rOutAdd, 0.5f, rInAdd, 0xFFF7B818);
-        fillRibbonSpan(canvas, 9f, 10f, 8, 0.5f, rOutAdd, 0.5f, rInAdd, 0xFFE51E30);
+        fillRibbonSpan(canvas, 0f, 8f, 36, 0.5f, rOutAdd, 0.5f, rInAdd, isDay ? 0xFF56657A : 0xFFB8CADB);
+        fillRibbonSpan(canvas, 8f, 9f, 6, 0.5f, rOutAdd, 0.5f, rInAdd, 0xFFF7B818);
+        fillRibbonSpan(canvas, 9f, 10f, 6, 0.5f, rOutAdd, 0.5f, rInAdd, 0xFFE51E30);
 
         // 2) Base inactiva de la cinta
-        fillRibbonSpan(canvas, 0f, 8f, 48, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFD8E0EA : 0xFF1B2430);
-        fillRibbonSpan(canvas, 8f, 9f, 8, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFFDE3A7 : 0xFF6E4909);
-        fillRibbonSpan(canvas, 9f, 10f, 8, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFFBC4CC : 0xFF6E111B);
+        fillRibbonSpan(canvas, 0f, 8f, 40, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFD8E0EA : 0xFF1B2430);
+        fillRibbonSpan(canvas, 8f, 9f, 6, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFFDE3A7 : 0xFF6E4909);
+        fillRibbonSpan(canvas, 9f, 10f, 6, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFFBC4CC : 0xFF6E111B);
 
         // 3) Llenado activo continuo en 3 bandas planas 2D
         if (rpmK > 0.02f) {
             float mainEnd = Math.min(rpmK, 8f);
             if (mainEnd > 0f) {
-                int stepsMain = Math.max(10, (int) Math.ceil(mainEnd * 6f));
+                int stepsMain = Math.max(8, (int) Math.ceil(mainEnd * 5f));
                 int topBand = shiftFlash ? 0xFFFF8590 : (isDay ? 0xFF2E86C1 : 0xFFEEF5FC);
                 int midBand = shiftFlash ? 0xFFFF2A3C : (isDay ? 0xFF1B4F72 : 0xFFB9CAD8);
                 int botBand = shiftFlash ? 0xFFB80F20 : (isDay ? 0xFF133852 : 0xFF7C91A6);
@@ -389,86 +447,86 @@ final class MotoClusterView extends View {
             }
             if (rpmK > 8f) {
                 float yEnd = Math.min(rpmK, 9f);
-                fillRibbonSpan(canvas, 8f, yEnd, 10, 0.5f, 0f, -0.5f, 0f, shiftFlash ? 0xFFFF2A3C : 0xFFF59E0B);
-                fillRibbonSpan(canvas, 8f, yEnd, 10, 0.5f, 0f, 0.05f, 0f, shiftFlash ? 0xFFFF8590 : 0xFFFFD24C);
+                fillRibbonSpan(canvas, 8f, yEnd, 6, 0.5f, 0f, -0.5f, 0f, shiftFlash ? 0xFFFF2A3C : 0xFFF59E0B);
+                fillRibbonSpan(canvas, 8f, yEnd, 6, 0.5f, 0f, 0.05f, 0f, shiftFlash ? 0xFFFF8590 : 0xFFFFD24C);
             }
             if (rpmK > 9f) {
-                fillRibbonSpan(canvas, 9f, rpmK, 10, 0.5f, 0f, -0.5f, 0f, shiftFlash ? 0xFFFFFFFF : 0xFFC8102E);
-                fillRibbonSpan(canvas, 9f, rpmK, 10, 0.5f, 0f, 0.05f, 0f, shiftFlash ? 0xFFFFFFFF : 0xFFFF2A3C);
+                fillRibbonSpan(canvas, 9f, rpmK, 6, 0.5f, 0f, -0.5f, 0f, shiftFlash ? 0xFFFFFFFF : 0xFFC8102E);
+                fillRibbonSpan(canvas, 9f, rpmK, 6, 0.5f, 0f, 0.05f, 0f, shiftFlash ? 0xFFFFFFFF : 0xFFFF2A3C);
             }
 
-            // Punta luminosa solida 2D (3 px)
-            sample(rpmK, sTip);
+            // Punta luminosa solida 2D (3 dp)
+            sampleLut(rpmK);
             pStroke.setColor(shiftFlash ? 0xFFFFFFFF : (rpmK >= 8f ? 0xFFFFF3B0 : 0xFFFFFFFF));
-            pStroke.setStrokeWidth(3f);
-            float hTip = sTip.width * 0.52f;
+            pStroke.setStrokeWidth(2.6f);
+            float hTip = sW * 0.52f;
             canvas.drawLine(
-                sTip.x + sTip.sx * hTip, sTip.y + sTip.sy * hTip,
-                sTip.x - sTip.sx * hTip, sTip.y - sTip.sy * hTip, pStroke);
+                sX + sSx * hTip, sY + sSy * hTip,
+                sX - sSx * hTip, sY - sSy * hTip, pStroke);
         }
 
         // 4) Divisiones oscuras por entero (1..9)
         pStroke.setColor(bg);
-        pStroke.setStrokeWidth(2.4f);
+        pStroke.setStrokeWidth(2.2f);
         for (int i = 1; i <= 9; i++) {
-            sample(i, sTmp);
-            float outerReach = sTmp.width * 0.5f + gRailGap + gRailThick + 1.5f;
-            float innerReach = sTmp.width * 0.5f + 1.5f;
+            sampleLut(i);
+            float outerReach = sW * 0.5f + gRailGap + gRailThick + 1.5f;
+            float innerReach = sW * 0.5f + 1.5f;
             canvas.drawLine(
-                sTmp.x + sTmp.sx * outerReach, sTmp.y + sTmp.sy * outerReach,
-                sTmp.x - sTmp.sx * innerReach, sTmp.y - sTmp.sy * innerReach, pStroke);
+                sX + sSx * outerReach, sY + sSy * outerReach,
+                sX - sSx * innerReach, sY - sSy * innerReach, pStroke);
         }
 
         // 5) Numeros 0..10 y etiqueta RPM x1000 (+ EST. en modo SOLO GPS)
-        float numFontSize = Math.max(11f, Math.min(18f, H * 0.068f));
+        float numFontSize = Math.max(11f, Math.min(16f, H * 0.068f));
         pScale.setTextSize(numFontSize);
         float scaleOffY = -(pScale.descent() + pScale.ascent()) * 0.5f;
 
         for (int i = 0; i <= 10; i++) {
-            sample(i, sTmp);
-            float distOut = sTmp.width * 0.5f + gRailGap + gRailThick + numFontSize * 0.85f;
-            float lx = sTmp.x + sTmp.sx * distOut;
-            float ly = sTmp.y + sTmp.sy * distOut;
+            sampleLut(i);
+            float distOut = sW * 0.5f + gRailGap + gRailThick + numFontSize * 0.82f;
+            float lx = sX + sSx * distOut;
+            float ly = sY + sSy * distOut;
             if (i == 0) {
-                lx = sTmp.x - 4f;
-                ly = sTmp.y + sTmp.width * 0.5f + numFontSize * 0.95f;
+                lx = sX - 4f;
+                ly = sY + sW * 0.5f + numFontSize * 0.92f;
             }
-            if (lx < 12f) lx = 12f;
-            if (lx > W - 14f) lx = W - 14f;
-            if (ly < 11f) ly = 11f;
-            if (ly > H - 11f) ly = H - 11f;
+            if (lx < 11f) lx = 11f;
+            if (lx > W - 12f) lx = W - 12f;
+            if (ly < 10f) ly = 10f;
+            if (ly > H - 10f) ly = H - 10f;
             pScale.setColor(i >= 9 ? 0xFFFF2A3C : fg);
             canvas.drawText(SCALE_NUMS[i], lx, ly + scaleOffY, pScale);
         }
 
-        sample(0f, s0Tmp);
-        float smallSz = Math.max(9.5f, Math.min(13f, H * 0.044f));
+        sampleLut(0f);
+        float smallSz = Math.max(9f, Math.min(11.5f, H * 0.044f));
         pSmall.setTextSize(smallSz);
         pSmall.setColor(dim);
-        canvas.drawText("RPM", s0Tmp.x + 12f, s0Tmp.y + smallSz * 0.35f, pSmall);
-        canvas.drawText(rpmEstimated ? "x1000 EST." : "x1000", s0Tmp.x + 12f, s0Tmp.y + smallSz * 1.45f, pSmall);
+        canvas.drawText("RPM", sX + 11f, sY + smallSz * 0.35f, pSmall);
+        canvas.drawText(rpmEstimated ? "x1000 EST." : "x1000", sX + 11f, sY + smallSz * 1.45f, pSmall);
 
         // 6) ZONA INTERIOR: Limite + Velocidad + Marcha (Anti-colision exacta)
-        sample(4.5f, sMid);
-        float innerTop = sMid.y + sMid.width * 0.5f + 14f;
-        float innerBottom = H - 14f;
+        sampleLut(4.5f);
+        float innerTop = sY + sW * 0.5f + 12f;
+        float innerBottom = H - 12f;
         float centerY = innerTop + (innerBottom - innerTop) * 0.52f;
 
         float arcInnerX = gCx - gR * 0.15f;
         float zoneLeft = Math.max(arcInnerX, W * 0.21f);
-        float zoneRight = W - Math.max(18f, W * 0.04f);
+        float zoneRight = W - Math.max(14f, W * 0.04f);
 
         // A) Circulo de limite de velocidad
-        float baseLimitR = Math.max(16f, Math.min(30f, H * (0.102f - mapMix * 0.018f)));
+        float baseLimitR = Math.max(15f, Math.min(25f, H * (0.102f - mapMix * 0.018f)));
         float maxLimitR = baseLimitR * 1.32f;
         float drawnLimitR = baseLimitR * limitScale;
-        float limitX = zoneLeft + maxLimitR + 6f;
+        float limitX = zoneLeft + maxLimitR + 4f;
         float limitY = centerY - 2f;
         boolean overLimit = displaySpeed > speedLimit;
 
         canvas.drawCircle(limitX, limitY, drawnLimitR, pLimitFill);
         pLimitStroke.setColor(overLimit ? 0xFFFF1E34 : 0xFFD90429);
-        pLimitStroke.setStrokeWidth(overLimit ? Math.max(4.5f, drawnLimitR * 0.22f) : Math.max(3.5f, drawnLimitR * 0.17f));
+        pLimitStroke.setStrokeWidth(overLimit ? Math.max(4f, drawnLimitR * 0.22f) : Math.max(3.2f, drawnLimitR * 0.17f));
         canvas.drawCircle(limitX, limitY, drawnLimitR, pLimitStroke);
 
         pLimitText.setTextSize(drawnLimitR * 0.92f);
@@ -478,16 +536,15 @@ final class MotoClusterView extends View {
 
         // B) Indicador de marcha (derecha, limpio sin caja)
         float gearScaleBoost = 1f + gearPop * 0.16f;
-        float gearFont = Math.max(42f, Math.min(108f, H * (0.36f - mapMix * 0.09f))) * gearScaleBoost;
-        float gearBlockW = gearFont * 0.72f + 20f;
+        float gearFont = Math.max(36f, Math.min(86f, H * (0.36f - mapMix * 0.09f))) * gearScaleBoost;
+        float gearBlockW = gearFont * 0.72f + 16f;
         float gearX = zoneRight - gearBlockW * 0.42f;
 
-        // Icono engranaje minimalista
-        float cogR = Math.max(5f, gearFont * 0.11f);
+        float cogR = Math.max(4.5f, gearFont * 0.11f);
         float cogX = gearX - gearFont * 0.46f;
         float cogY = centerY - gearFont * 0.28f;
         pCog.setColor(dim);
-        pCog.setStrokeWidth(Math.max(1.8f, cogR * 0.26f));
+        pCog.setStrokeWidth(Math.max(1.5f, cogR * 0.26f));
         canvas.drawCircle(cogX, cogY, cogR, pCog);
         canvas.drawCircle(cogX, cogY, cogR * 0.4f, pCog);
 
@@ -502,12 +559,12 @@ final class MotoClusterView extends View {
         if (spdIdx >= SPEED_STRS.length) spdIdx = SPEED_STRS.length - 1;
         String spdStr = SPEED_STRS[spdIdx];
 
-        float spdLeftBound = limitX + maxLimitR + 14f;
-        float spdRightBound = (gearX - gearFont * 0.52f) - 14f;
-        float availSpdW = Math.max(60f, spdRightBound - spdLeftBound);
+        float spdLeftBound = limitX + maxLimitR + 10f;
+        float spdRightBound = (gearX - gearFont * 0.52f) - 10f;
+        float availSpdW = Math.max(50f, spdRightBound - spdLeftBound);
 
-        float spdFont = Math.max(46f, Math.min(138f, H * (0.45f - mapMix * 0.12f)));
-        float kmhFont = Math.max(12f, spdFont * 0.22f);
+        float spdFont = Math.max(42f, Math.min(112f, H * (0.45f - mapMix * 0.12f)));
+        float kmhFont = Math.max(11f, spdFont * 0.22f);
 
         float wNum = 0f, wUnit = 0f;
         for (int iter = 0; iter < 12; iter++) {
@@ -515,12 +572,12 @@ final class MotoClusterView extends View {
             wNum = pSpeed.measureText(spdStr);
             pUnit.setTextSize(kmhFont);
             wUnit = pUnit.measureText("km/h");
-            if (wNum + 6f + wUnit <= availSpdW || spdFont <= 34f) break;
+            if (wNum + 5f + wUnit <= availSpdW || spdFont <= 30f) break;
             spdFont *= 0.91f;
-            kmhFont = Math.max(11f, spdFont * 0.22f);
+            kmhFont = Math.max(10f, spdFont * 0.22f);
         }
 
-        float groupW = wNum + 6f + wUnit;
+        float groupW = wNum + 5f + wUnit;
         float startX = spdLeftBound + (availSpdW - groupW) * 0.5f;
 
         pSpeed.setColor(shiftFlash ? 0xFFFF2A3C : fg);
@@ -528,6 +585,8 @@ final class MotoClusterView extends View {
         canvas.drawText(spdStr, startX, centerY + 2f + spdOffY, pSpeed);
 
         pUnit.setColor(dim);
-        canvas.drawText("km/h", startX + wNum + 6f, centerY + spdFont * 0.30f, pUnit);
+        canvas.drawText("km/h", startX + wNum + 5f, centerY + spdFont * 0.30f, pUnit);
+
+        canvas.restore();
     }
 }

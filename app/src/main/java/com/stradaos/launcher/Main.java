@@ -1761,7 +1761,8 @@ public class Main extends Activity {
             if (hlOpen) { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN); getWindow().setStatusBarColor(0); }
             else getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         } catch (Throwable ignored) { }
-        int nav = SDK >= 19 && prefs != null && prefs.getBoolean("hide_navbar", false)
+        boolean hideNav = prefs != null && (prefs.getBoolean("hide_navbar", false) || (premium && Prem.motoGp()));
+        int nav = SDK >= 19 && hideNav
                 ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION : 0;
         try {
             getWindow().getDecorView().setSystemUiVisibility(
@@ -5541,6 +5542,7 @@ public class Main extends Activity {
         syncMotoNav();
         motoTel.update(lastOk ? lastKmh : 0f, lastOk, limitShown());
         motoDash.syncAll();
+        immersive();
     }
 
     private void syncMotoMapSlot(boolean visible, FrameLayout slot) {

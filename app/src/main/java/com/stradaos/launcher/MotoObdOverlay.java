@@ -123,7 +123,7 @@ final class MotoObdOverlay extends LinearLayout {
         miniHud.addView(left, new LayoutParams(0, -2, 1f));
 
         closeBtn = new TextView(c);
-        closeBtn.setText("✕ VOLVER AL CLÚSTER");
+        closeBtn.setText("VOLVER");
         closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         closeBtn.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         closeBtn.setGravity(Gravity.CENTER);
@@ -254,7 +254,7 @@ final class MotoObdOverlay extends LinearLayout {
 
         if (locked) {
             lockBanner = new TextView(c);
-            lockBanner.setText("🔒 Bloqueo de seguridad activo (> 5 km/h): resets y borrado de DTC deshabilitados en marcha.");
+            lockBanner.setText("Bloqueo de seguridad (> 5 km/h): resets y borrado DTC deshabilitados en marcha.");
             lockBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             lockBanner.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             lockBanner.setTextColor(dayMode ? 0xFF7A4400 : 0xFFFFD166);
@@ -270,7 +270,7 @@ final class MotoObdOverlay extends LinearLayout {
 
         if (currentTab == TAB_MOTO) {
             grid.addView(card(c, "TANQUE VIRTUAL (12 L)", Math.round(tel.fuelPct) + "%",
-                "Consumo estimado · sin sensor físico", "⛽ RESET TANQUE LLENO (100%)", !locked, new OnClickListener() {
+                "Consumo estimado · sin sensor físico", "RESET TANQUE 100%", !locked, new OnClickListener() {
                     @Override public void onClick(View v) {
                         tel.resetFuelFull();
                         if (cb != null) { cb.onToast("Tanque virtual restablecido al 100%"); cb.onStateChanged(); }
@@ -287,7 +287,7 @@ final class MotoObdOverlay extends LinearLayout {
                 "Regulador normal: 13.8–14.5 V", null, false, null), cardLp(true));
         } else if (currentTab == TAB_TRIP) {
             grid.addView(card(c, "ODÓMETRO TRIP 1", String.format(Locale.US, "%.1f km", tel.tripKm),
-                "Motor activo: " + tel.formatEngineTime(), "↺ REINICIAR TRIP 1", !locked, new OnClickListener() {
+                "Motor activo: " + tel.formatEngineTime(), "REINICIAR TRIP 1", !locked, new OnClickListener() {
                     @Override public void onClick(View v) {
                         tel.resetTrip1();
                         if (cb != null) { cb.onToast("Trip 1 reiniciado"); cb.onStateChanged(); }
@@ -302,7 +302,7 @@ final class MotoObdOverlay extends LinearLayout {
                 "Base " + String.format(Locale.US, "%.1f", MotoTelemetry.KM_PER_LITER_BASE) + " km/L · Gixxer 250", null, false, null), cardLp(true));
         } else if (currentTab == TAB_SERVICE) {
             grid.addView(card(c, "PRÓXIMO CAMBIO ACEITE", Math.round(tel.serviceKm) + " km",
-                "Intervalo Suzuki 10W-40: 3.000 km", "✓ REGISTRAR CAMBIO ACEITE", !locked, new OnClickListener() {
+                "Intervalo Suzuki 10W-40: 3.000 km", "REGISTRAR CAMBIO", !locked, new OnClickListener() {
                     @Override public void onClick(View v) {
                         tel.resetOilService();
                         if (cb != null) { cb.onToast("Cambio de aceite registrado (3.000 km)"); cb.onStateChanged(); }
@@ -313,7 +313,7 @@ final class MotoObdOverlay extends LinearLayout {
             String st = tel.obdConnected ? "Conectado" : "Solo GPS (sin escáner)";
             grid.addView(card(c, "ESCÁNER OBD2", "Vgate iCar Pro 2S",
                 st + (Obd.adapterInfo != null && Obd.adapterInfo.length() > 0 ? " · " + Obd.adapterInfo : ""),
-                "⚙ CONFIGURAR OBD2", !locked, new OnClickListener() {
+                "CONFIGURAR OBD2", !locked, new OnClickListener() {
                     @Override public void onClick(View v) {
                         close();
                         if (cb != null) cb.onOpenObdSettings();
@@ -327,7 +327,7 @@ final class MotoObdOverlay extends LinearLayout {
                 "Carga motor (0x04): " + tel.loadPct + "%", null, false, null), cardLp(false));
 
             grid.addView(card(c, "SHIFT-LIGHT CORTE", tel.shiftLightRpm + " rpm",
-                "Parpadeo rojo/blanco al superar umbral", "⚡ CAMBIAR UMBRAL", !locked, new OnClickListener() {
+                "Parpadeo rojo/blanco al superar umbral", "CAMBIAR UMBRAL", !locked, new OnClickListener() {
                     @Override public void onClick(View v) {
                         int nr = tel.cycleShiftLightRpm();
                         if (cb != null) { cb.onToast("Shift-Light: " + nr + " RPM"); cb.onStateChanged(); }
@@ -338,7 +338,7 @@ final class MotoObdOverlay extends LinearLayout {
             String dtcText = tel.milActive ? (tel.dtcCode.length() > 0 ? tel.dtcCode : "FALLA MIL") : "0 FALLAS";
             int dtcCol = tel.milActive ? (dayMode ? 0xFFD90429 : 0xFFFF2A3C) : (dayMode ? 0xFF14963F : 0xFF35E26B);
             LinearLayout dc = card(c, "CÓDIGOS DTC (MODO 03)", dtcText,
-                tel.milActive ? "Luz MIL activa en ECU" : "Sin códigos activos", "🧹 BORRAR DTC (MODO 04)",
+                tel.milActive ? "Luz MIL activa en ECU" : "Sin códigos activos", "BORRAR DTC (MODO 04)",
                 !locked && tel.milActive && tel.obdConnected, new OnClickListener() {
                     @Override public void onClick(View v) {
                         Obd.requestClear();
