@@ -1,6 +1,6 @@
 {
-  "version": "2.58.11",
-  "notes": "# Free Launcher 2.58.11\n\n- Carro (Cristal · Mazda 3) y Fotomultas:\n  - Trafico inteligente en Google Maps: al navegar muestra trafico unicamente sobre la ruta activa (sin congestion visual del resto de la ciudad) y vuelve al trafico global al terminar.\n  - Voz de navegacion sin pausar la musica (modo Mezclar por defecto sobre USAGE_ASSISTANCE_NAVIGATION_GUIDANCE + opcion Atenuar moderna en Ajustes -> Mapa y clima).\n  - Fotomultas calibradas: cono adaptativo (avisa desde 450 m reales incluso en curvas) y alerta roja anticipada a 100-120 m o por exceso de velocidad.\n  - Transparencias Liquid Glass ahumadas activas sobre Google Maps (alfa nativo a 60 FPS sin shaders ni pantalla negra).\n- Moto (Moto GP · Lenovo Z5):\n  - Corregida lectura de velocidad GPS y registro SessionLog en Moto GP + indicador claro OBD2 / GPS OK / GPS...\n  - Tarjetas Aceite y Bateria ocultas automaticamente sin OBD2 (barra compacta horizontal de Combustible Virtual).\n  - Pildora superior de Hora y Bateria del telefono mucho mas grande y legible.\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.11",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.11/free-launcher-2.58.11.apk"
+  "version": "2.58.12",
+  "notes": "# Free Launcher 2.58.12\n\n- Boton rapido de audio en 3 estados (tipo Waze): Voz+Fotomultas / Solo fotomultas / Silencio total en Cristal (4to boton circular) y Moto GP (VOZ/CAM/MUTE).\n- Boton unificado en Acerca de: Actualizar fotomultas y Pico y Placa desde GitHub en un solo toque.\n- Fotomultas sin falsas alertas de zona: sin ruta exige rumbo valido y corredor estrecho (32-60 m, <=22°) eliminando alertas 360°; con ruta solo alerta camaras sobre la polilinea (<=38 m).\n- Busqueda de destinos limitada a Colombia (bbox/countrycodes=co), priorizando la ciudad actual por distancia GPS (costo $0).\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.12",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.12/free-launcher-2.58.12.apk"
 }

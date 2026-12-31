@@ -218,12 +218,15 @@ public class Nav {
                     }
                     if (out == null || out.isEmpty()) {
                         try {
-                            List<Place> nom = searchNominatim(app, q);
+                            List<Place> nom = searchNominatim(app, q, biasLat, biasLon);
                             if (nom != null && !nom.isEmpty()) { out = nom; err = null; }
                             else if (out == null) out = nom;
                         } catch (Throwable e) {
                             if (err == null) err = shortErr(e);
                         }
+                    }
+                    if (out != null && out.size() > 1 && !Double.isNaN(biasLat) && !Double.isNaN(biasLon)) {
+                        sortByDistance(out, biasLat, biasLon);
                     }
                 }
                 if ((out == null || out.isEmpty()) && !tryOfflineFirst) {
@@ -354,12 +357,15 @@ public class Nav {
         return "";
     }
 
+    // Limite geografico de Colombia: evita resultados de otros paises
+    private static final String CO_BBOX = "-79.0,-4.3,-66.8,13.5";
+
     private static List<Place> searchPhoton(Context c, String q, double biasLat, double biasLon) throws Exception {
-        StringBuilder url = new StringBuilder("https://photon.komoot.io/api/?limit=6&q=");
+        StringBuilder url = new StringBuilder("https://photon.komoot.io/api/?limit=8&bbox=" + CO_BBOX + "&q=");
         url.append(URLEncoder.encode(q, "UTF-8"));
         url.append(photonLang());
         if (!Double.isNaN(biasLat) && !Double.isNaN(biasLon)) {
-            url.append(String.format(Locale.US, "&lat=%.4f&lon=%.4f", biasLat, biasLon));
+            url.append(String.format(Locale.US, "&lat=%.4f&lon=%.4f&location_bias_scale=0.6", biasLat, biasLon));
         }
         return photonPlaces(new String(navGet(c, url.toString(), 10000), "UTF-8"));
     }
@@ -403,10 +409,17 @@ public class Nav {
         return out;
     }
 
-    private static List<Place> searchNominatim(Context c, String q) throws Exception {
-        String url = "https://nominatim.openstreetmap.org/search?format=json&limit=6&addressdetails=1&q="
-                + URLEncoder.encode(q, "UTF-8") + "&accept-language=" + URLEncoder.encode(I18n.lang, "UTF-8");
-        String raw = new String(navGet(c, url, 10000), "UTF-8");
+    private static List<Place> searchNominatim(Context c, String q, double biasLat, double biasLon) throws Exception {
+        StringBuilder url = new StringBuilder("https://nominatim.openstreetmap.org/search?format=json&limit=8&addressdetails=1&countrycodes=co&q=");
+        url.append(URLEncoder.encode(q, "UTF-8"));
+        url.append("&accept-language=").append(URLEncoder.encode(I18n.lang, "UTF-8"));
+        if (!Double.isNaN(biasLat) && !Double.isNaN(biasLon)) {
+            // Prioriza la ciudad actual (~28 km alrededor del GPS) sin excluir el resto de Colombia
+            double d = 0.25;
+            url.append(String.format(Locale.US, "&viewbox=%.4f,%.4f,%.4f,%.4f&bounded=0",
+                biasLon - d, biasLat + d, biasLon + d, biasLat - d));
+        }
+        String raw = new String(navGet(c, url.toString(), 10000), "UTF-8");
         JSONArray arr = new JSONArray(raw);
         List<Place> out = new ArrayList<Place>();
         for (int i = 0; i < arr.length(); i++) {
@@ -433,6 +446,23 @@ public class Nav {
             if (!dupPlace(out, p)) out.add(p);
         }
         return out;
+    }
+
+    private static void sortByDistance(List<Place> list, final double refLat, final double refLon) {
+        final double cosLat = Math.cos(Math.toRadians(refLat));
+        java.util.Collections.sort(list, new java.util.Comparator<Place>() {
+            public int compare(Place a, Place b) {
+                double da = approxDist2(a.lat, a.lon, refLat, refLon, cosLat);
+                double db = approxDist2(b.lat, b.lon, refLat, refLon, cosLat);
+                return Double.compare(da, db);
+            }
+        });
+    }
+
+    private static double approxDist2(double lat, double lon, double refLat, double refLon, double cosLat) {
+        double dx = (lon - refLon) * cosLat;
+        double dy = lat - refLat;
+        return dx * dx + dy * dy;
     }
 
     private static String firstNonEmpty(String... vals) {

@@ -54,6 +54,7 @@ final class MotoGp {
         void onMediaPlayPause();
         void onMediaNext();
         void onRecenterMap();
+        void onCycleAudioMode();
         void onMapSlotChanged(boolean visible, FrameLayout mapSlot);
         void onToast(String msg);
     }
@@ -215,7 +216,7 @@ final class MotoGp {
         private FrameLayout mapBox;
         private FrameLayout mapSlot;
         private TextView mapSourceTag;
-        private TextView fabSearch, fabCenter, fabObd;
+        private TextView fabAudio, fabSearch, fabCenter, fabObd;
 
         // Overlay OBD + Banner WhatsApp
         private MotoObdOverlay obdOverlay;
@@ -560,9 +561,12 @@ final class MotoGp {
             mslp.setMargins(px(8), px(8), 0, 0);
             mapBox.addView(mapSourceTag, mslp);
 
-            // Botones flotantes limpios (sin emojis)
+            // Botones flotantes limpios (sin emojis): Audio 3 estados, Buscar, Centrar, OBD
             LinearLayout fabs = new LinearLayout(c);
             fabs.setOrientation(LinearLayout.HORIZONTAL);
+            fabAudio = mkFab(c, "VOZ", new OnClickListener() {
+                @Override public void onClick(View v) { if (host != null) host.onCycleAudioMode(); }
+            });
             fabSearch = mkFab(c, "IR A", new OnClickListener() {
                 @Override public void onClick(View v) { if (host != null) host.onOpenNavSearch(); }
             });
@@ -572,7 +576,8 @@ final class MotoGp {
             fabObd = mkFab(c, "OBD", new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_DIAG, dayMode); }
             });
-            fabs.addView(fabSearch, fabLp(false));
+            fabs.addView(fabAudio, fabLp(false));
+            fabs.addView(fabSearch, fabLp(true));
             fabs.addView(fabCenter, fabLp(true));
             fabs.addView(fabObd, fabLp(true));
             LayoutParams flp = new LayoutParams(-2, -2);
@@ -1191,6 +1196,23 @@ final class MotoGp {
             msgBanner.bringToFront();
             msgBanner.show(item, autoRead);
             syncAll();
+        }
+
+        void setAudioMode(int mode) {
+            if (fabAudio == null) return;
+            if (mode == 0) {
+                fabAudio.setText("VOZ");
+                fabAudio.setTextColor(0xFFFFFFFF);
+                fabAudio.setBackground(boxBg(0xEB0C1017, 0xFF39465C, 10, 1.5f));
+            } else if (mode == 1) {
+                fabAudio.setText("CAM");
+                fabAudio.setTextColor(0xFFFFB020);
+                fabAudio.setBackground(boxBg(0xEB1F1600, 0xFFFFB020, 10, 1.5f));
+            } else {
+                fabAudio.setText("MUTE");
+                fabAudio.setTextColor(0xFFFF4D5E);
+                fabAudio.setBackground(boxBg(0xEB24090E, 0xFFFF2A3C, 10, 1.5f));
+            }
         }
 
         private void updateClockAndBattery() {

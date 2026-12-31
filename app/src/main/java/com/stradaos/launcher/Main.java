@@ -4366,11 +4366,17 @@ public class Main extends Activity {
             }
             // 2.48 (#93, #96, #101): límite de la vía y alertas de vía, con o sin ruta
             try { if (RoadInfo.update(this, l)) { paintLimitSign(); paintRoadAlert(); } } catch (Throwable ignored) { }
-            // Fotomultas desacopladas (Google Maps + OSM): <=450 m ambar, >limite+3 o <=50 m rojo hasta +10 m
+            // Fotomultas desacopladas (Google Maps + OSM):
+            // - Con ruta activa: solo alerta camaras sobre la polilinea de la ruta (<= 38 m).
+            // - Sin ruta activa: exige rumbo valido y corredor lateral estrecho (32-60 m, <= 22°) sin alertas 360°.
             try {
                 if (prefs.getBoolean("fc_on", true)) {
                     final float cKmh = l.hasSpeed() ? l.getSpeed() * 3.6f : lastKmh;
-                    camMonitor.onLocation(l, cKmh, prefs.getBoolean("fc_sound", true), new SpeedCameraMonitor.OnCameraAlertListener() {
+                    java.util.List<HybridRouteManager.GeoPoint> rPath = null;
+                    HybridRouteManager.RouteResult rr = hybridRoutes.getActiveRoute();
+                    if (rr == null && Nav.active != null) rr = HybridRouteManager.fromNavRoute(Nav.active);
+                    if (rr != null) rPath = rr.path;
+                    camMonitor.onLocation(l, cKmh, stableBr, rPath, prefs.getBoolean("fc_sound", true), new SpeedCameraMonitor.OnCameraAlertListener() {
                         public void onCameraAlert(SpeedCameraMonitor.CameraAlert alert, java.util.List<SpeedCameraMonitor.CameraPoint> nearby) {
                             updateEdgeAlertCam(alert);
                             if (activeMapHost != null) activeMapHost.syncCameraMarkers(nearby);
@@ -5528,6 +5534,7 @@ public class Main extends Activity {
                 if (activeMapHost != null) activeMapHost.recenter();
                 else if (liveMap != null) liveMap.follow();
             }
+            @Override public void onCycleAudioMode() { cycleAudioAlertMode(); }
             @Override public void onMapSlotChanged(boolean visible, FrameLayout slot) {
                 syncMotoMapSlot(visible, slot);
             }
@@ -5541,6 +5548,7 @@ public class Main extends Activity {
         motoDash.updateTrack(mt, playingState);
         syncMotoNav();
         motoTel.update(lastOk ? lastKmh : 0f, lastOk, limitShown());
+        motoDash.setAudioMode(audioAlertMode());
         motoDash.syncAll();
         immersive();
     }
@@ -8255,7 +8263,7 @@ public class Main extends Activity {
             crHW = 172; crHH = 54;
             crEdgeL = 16; crEdgeR = W0 - 16;
             crNavW = 340;
-            crCtlY = Math.max(190, (crPY - crStripH - CR_M) - 3 * 54 - 20);
+            crCtlY = Math.max(170, (crPY - crStripH - CR_M) - 4 * 54 - 24);
         } else {
             boolean mob = crMotoScale();
             crDockY = CR_M; crDockH = H - 2 * CR_M;
@@ -8269,7 +8277,7 @@ public class Main extends Activity {
             crHW = 52; crHH = 156;
             crEdgeL = crPX0; crEdgeR = W0 - CR_M - tabR - cutoutInset(false);
             crNavW = mob ? 310 : 262;
-            crCtlY = H - (mob ? 300 : 270);
+            crCtlY = H - (mob ? 354 : 324);
         }
         mapX = 0; mapY = 0; mapW = W0; mapH = H;
         cardH = mapH; rowY = 0; insL = insR = 0;
@@ -8735,7 +8743,98 @@ public class Main extends Activity {
             }).show();
     }
 
-    /** Acercar, alejar y volver al carro. */
+    private AudioModeIcon crAudioIc;
+
+    /** 0 = Voz + Fotomultas, 1 = Solo fotomultas (voz silenciada), 2 = Silencio total. */
+    private int audioAlertMode() {
+        boolean v = prefs.getBoolean("nav_voice", true);
+        boolean c = prefs.getBoolean("fc_sound", true);
+        if (v) return 0;
+        return c ? 1 : 2;
+    }
+
+    private int cycleAudioAlertMode() {
+        int next = (audioAlertMode() + 1) % 3;
+        SharedPreferences.Editor ed = prefs.edit();
+        if (next == 0) {
+            ed.putBoolean("nav_voice", true).putBoolean("fc_sound", true);
+            toast("Audio: Voz + Fotomultas");
+        } else if (next == 1) {
+            ed.putBoolean("nav_voice", false).putBoolean("fc_sound", true);
+            Nav.abandonNavFocus();
+            toast("Audio: Solo fotomultas");
+        } else {
+            ed.putBoolean("nav_voice", false).putBoolean("fc_sound", false);
+            Nav.abandonNavFocus();
+            toast("Audio: Silencio total");
+        }
+        ed.apply();
+        if (crAudioIc != null) crAudioIc.setMode(next);
+        if (motoDash != null) motoDash.setAudioMode(next);
+        return next;
+    }
+
+    /** Icono vectorial 3 estados para el boton rapido de audio (sin emojis). */
+    private static final class AudioModeIcon extends View {
+        private int mode; // 0 = todo, 1 = solo fotomultas, 2 = silencio
+        private final boolean light;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path spk = new android.graphics.Path();
+        private final android.graphics.RectF arc = new android.graphics.RectF();
+
+        AudioModeIcon(Context c, boolean light, int initialMode) {
+            super(c);
+            this.light = light;
+            this.mode = initialMode;
+        }
+
+        void setMode(int m) {
+            if (mode != m) { mode = m; invalidate(); }
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            int col = mode == 0 ? Cristal.text(light)
+                : mode == 1 ? 0xFFF59E0B
+                : 0xFFEF4444;
+            float sw = Math.max(1.8f, w * 0.095f);
+
+            // Cono de parlante
+            spk.rewind();
+            spk.moveTo(w * 0.14f, h * 0.38f);
+            spk.lineTo(w * 0.32f, h * 0.38f);
+            spk.lineTo(w * 0.54f, h * 0.20f);
+            spk.lineTo(w * 0.54f, h * 0.80f);
+            spk.lineTo(w * 0.32f, h * 0.62f);
+            spk.lineTo(w * 0.14f, h * 0.62f);
+            spk.close();
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(col);
+            c.drawPath(spk, p);
+
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(sw);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            if (mode == 0) {
+                // 2 ondas de sonido
+                arc.set(w * 0.44f, h * 0.32f, w * 0.72f, h * 0.68f);
+                c.drawArc(arc, -42, 84, false, p);
+                arc.set(w * 0.44f, h * 0.18f, w * 0.88f, h * 0.82f);
+                c.drawArc(arc, -46, 92, false, p);
+            } else if (mode == 1) {
+                // Signo ! (solo alertas de fotomultas)
+                c.drawLine(w * 0.76f, h * 0.26f, w * 0.76f, h * 0.56f, p);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                c.drawCircle(w * 0.76f, h * 0.72f, sw * 0.65f, p);
+            } else {
+                // Linea diagonal de silencio total
+                c.drawLine(w * 0.18f, h * 0.18f, w * 0.86f, h * 0.86f, p);
+            }
+        }
+    }
+
+    /** Acercar, alejar, centrar y boton rapido de audio 3 estados (Voz+Cam / Solo Cam / Silencio). */
     private void crBuildCtl() {
         FrameLayout box = new FrameLayout(this);
         box.setClipChildren(false);
@@ -8761,7 +8860,19 @@ public class Main extends Activity {
             }});
             place(box, g, 0, i * (b + 10), b, b);
         }
-        place(board, box, 0, crCtlY, b, 3 * b + 20);
+        // 4to boton: acceso rapido de audio en 3 estados (tipo Waze)
+        Cristal.Glass ag = crGlass(b / 2);
+        crAudioIc = new AudioModeIcon(this, LIGHT, audioAlertMode());
+        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams((int) (22 * s), (int) (22 * s));
+        alp.gravity = Gravity.CENTER;
+        ag.addView(crAudioIc, alp);
+        ag.setContentDescription("Modo de audio: voz y fotomultas");
+        ag.setOnClickListener(new View.OnClickListener() { public void onClick(View x) {
+            cycleAudioAlertMode();
+        }});
+        place(box, ag, 0, 3 * (b + 10), b, b);
+
+        place(board, box, 0, crCtlY, b, 4 * b + 30);
         if (liveMap == null) box.setVisibility(View.GONE);
         crCtl = box;
     }
@@ -21116,15 +21227,26 @@ public class Main extends Activity {
                 if (i == 0) updateEdgeAlert(null);
                 showSettings(settingsCat);
             }});
-        row(fc, "Actualizar fotomultas desde GitHub", "Descarga la lista más reciente de cámaras", null, new Runnable() {
+        row(fc, "Actualizar fotomultas y Pico y Placa desde GitHub", "Descarga cámaras vigentes y reglas de Pico y Placa en un toque", null, new Runnable() {
             public void run() {
-                toast("Actualizando fotomultas…");
+                toast("Actualizando fotomultas y Pico y Placa…");
+                final boolean[] done = {false, false};
                 SpeedCams.syncIfNeeded(Main.this, true, new Runnable() {
                     public void run() { h.post(new Runnable() { public void run() {
                         camMonitor.reloadFromCache();
                         if (liveMap != null) liveMap.invalidate();
-                        toast("Fotomultas actualizadas: " + SpeedCams.all().size());
+                        done[0] = true;
+                        toast(done[1] ? ("Actualizado: " + SpeedCams.all().size() + " cámaras y Pico y Placa")
+                            : ("Fotomultas actualizadas (" + SpeedCams.all().size() + ")"));
                         showSettings(settingsCat);
+                    }}); }
+                });
+                PicoYPlaca.refreshIfNeeded(Main.this, true, new Runnable() {
+                    public void run() { h.post(new Runnable() { public void run() {
+                        updatePicoYPlacaUi();
+                        done[1] = true;
+                        toast(done[0] ? ("Actualizado: " + SpeedCams.all().size() + " cámaras y Pico y Placa")
+                            : "Reglas de Pico y Placa actualizadas");
                     }}); }
                 });
             }

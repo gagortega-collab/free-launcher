@@ -91,6 +91,7 @@ final class SpeedCameraMonitor {
     private volatile CameraAlert lastAlert;
     private String trackedId;
     private int trackedLevel;
+    private float lastValidHeading = Float.NaN;
     private String lastBeepId;
     private long lastBeepMs;
 
@@ -130,6 +131,12 @@ final class SpeedCameraMonitor {
     int count() { return count; }
 
     void onLocation(Location loc, float speedKmh, boolean soundEnabled, OnCameraAlertListener cb) {
+        onLocation(loc, speedKmh, Float.NaN, null, soundEnabled, cb);
+    }
+
+    void onLocation(Location loc, float speedKmh, float fallbackHeading,
+                    List<HybridRouteManager.GeoPoint> activeRoutePath,
+                    boolean soundEnabled, OnCameraAlertListener cb) {
         if (loc == null || count == 0) {
             trackedId = null;
             if (cb != null) cb.onCameraAlert(new CameraAlert(ALERT_NONE, null, "", 0, -1, 0, false), Collections.<CameraPoint>emptyList());
@@ -138,8 +145,14 @@ final class SpeedCameraMonitor {
 
         double lat = loc.getLatitude();
         double lng = loc.getLongitude();
-        boolean hasBrg = loc.hasBearing() && speedKmh > 8f;
-        float heading = hasBrg ? loc.getBearing() : -1f;
+        if (loc.hasBearing() && speedKmh > 6f) {
+            lastValidHeading = loc.getBearing();
+        } else if (!Float.isNaN(fallbackHeading) && fallbackHeading >= 0f) {
+            lastValidHeading = fallbackHeading;
+        }
+        boolean hasBrg = !Float.isNaN(lastValidHeading) && lastValidHeading >= 0f;
+        float heading = hasBrg ? lastValidHeading : -1f;
+        boolean hasRoute = activeRoutePath != null && activeRoutePath.size() >= 2;
 
         List<CameraPoint> nearby = new ArrayList<CameraPoint>(8);
         int bestLevel = ALERT_NONE;
@@ -159,27 +172,42 @@ final class SpeedCameraMonitor {
             double brgToCam = distBuf[1];
             if (brgToCam < 0) brgToCam += 360.0;
 
+            boolean isTracked = ids[i].equals(trackedId);
             boolean opposite = hasBrg && bearings[i] >= 0 && angleDiff(heading, bearings[i]) > 45.0;
             boolean isHot = false;
 
             if (!opposite && dist <= ALERT_DIST_M + 20.0) {
                 double ahead = dist;
-                boolean inCorridor = true;
-                if (hasBrg) {
+                boolean inCorridor = false;
+
+                // Con ruta activa: solo alertar camaras que realmente esten sobre la via de nuestra ruta (<= 38 m)
+                if (hasRoute) {
+                    double routeDist = HybridRouteManager.distanceToPolylineM(cLat, cLon, activeRoutePath);
+                    if (routeDist <= 38.0) {
+                        inCorridor = true;
+                        if (hasBrg) {
+                            double relRad = Math.toRadians(angleDiffSigned(heading, brgToCam));
+                            ahead = dist * Math.cos(relRad);
+                            if (ahead < -PASS_HOLD_M) inCorridor = false;
+                        }
+                    }
+                } else if (hasBrg) {
+                    // Sin ruta activa: NUNCA alertar en 360°! Exigir rumbo valido y corredor estrecho sobre nuestra calzada
                     double signedDeg = angleDiffSigned(heading, brgToCam);
                     double relDeg = Math.abs(signedDeg);
                     double relRad = Math.toRadians(signedDeg);
                     ahead = dist * Math.cos(relRad);
                     double cross = Math.abs(dist * Math.sin(relRad));
-                    // Cono adaptativo: detecta desde 450 m incluso en curvas suaves (hasta 30% de dist, max ~135 m),
-                    // y se estrecha a 55 m cerca de la camara para seguir descartando vias paralelas.
-                    double maxCross = Math.max(55.0, dist * 0.30);
-                    boolean isTracked = ids[i].equals(trackedId);
+                    // Corredor lateral urbano: min 32 m, max 60 m (evita falsas alertas de avenidas paralelas a ~90 m)
+                    double maxCross = Math.min(60.0, Math.max(32.0, dist * 0.16));
                     if (ahead >= 0) {
-                        if (!isTracked && (relDeg > 32.0 || cross > maxCross)) inCorridor = false;
-                        else if (isTracked && cross > maxCross + 20.0) inCorridor = false;
-                    } else {
-                        if (!isTracked && dist > PASS_HOLD_M + 6.0) inCorridor = false;
+                        if (isTracked) {
+                            inCorridor = (relDeg <= 30.0 && cross <= maxCross + 18.0);
+                        } else if (speedKmh >= 5f) {
+                            inCorridor = (relDeg <= 22.0 && cross <= maxCross);
+                        }
+                    } else if (isTracked && ahead >= -PASS_HOLD_M) {
+                        inCorridor = true;
                     }
                 }
 
