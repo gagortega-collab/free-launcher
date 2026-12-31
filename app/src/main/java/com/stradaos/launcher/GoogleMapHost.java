@@ -14,6 +14,7 @@ import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.android.gms.maps.CameraUpdateFactory;
 import com.google.android.gms.maps.GoogleMap;
 import com.google.android.gms.maps.MapView;
+import com.google.android.gms.maps.MapsInitializer;
 import com.google.android.gms.maps.OnMapReadyCallback;
 import com.google.android.gms.maps.UiSettings;
 import com.google.android.gms.maps.model.BitmapDescriptor;
@@ -41,6 +42,7 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
     private final Context ctx;
     private final FrameLayout container;
     private final MapView mapView;
+    private final Runnable onFatalError;
     private GoogleMap gMap;
     private boolean created, started, resumed, destroyed;
     private boolean followCar = true;
@@ -70,17 +72,27 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
         }
     }
 
-    GoogleMapHost(Context c) {
+    GoogleMapHost(Context c, Runnable onFatalError) {
         this.ctx = c;
+        this.onFatalError = onFatalError;
         this.container = new FrameLayout(c);
         this.container.setFocusable(false);
         this.container.setFocusableInTouchMode(false);
         this.container.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
 
+        try { MapsInitializer.initialize(c.getApplicationContext()); } catch (Throwable ignored) { }
+
         this.mapView = new MapView(c);
         this.mapView.setFocusable(false);
         this.mapView.setFocusableInTouchMode(false);
         this.container.addView(mapView, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void failSafe(String where, Throwable t) {
+        Guard.log("GoogleMapHost " + where + ": " + t);
+        if (onFatalError != null) {
+            try { onFatalError.run(); } catch (Throwable ignored) { }
+        }
     }
 
     @Override public View getView() { return container; }
@@ -139,49 +151,67 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
     }
 
     @Override public void onMapReady(GoogleMap map) {
-        if (destroyed) return;
+        if (destroyed || map == null) return;
         gMap = map;
         try {
-            gMap.setMapStyle(MapStyleOptions.loadRawResourceStyle(ctx, R.raw.map_style_cristal_dark));
-        } catch (Throwable ignored) { }
+            try {
+                gMap.setMapStyle(MapStyleOptions.loadRawResourceStyle(ctx, R.raw.map_style_cristal_dark));
+            } catch (Throwable ignored) { }
 
-        gMap.setTrafficEnabled(true);
-        gMap.setBuildingsEnabled(false);
-        gMap.setIndoorEnabled(false);
+            gMap.setTrafficEnabled(true);
+            gMap.setBuildingsEnabled(false);
+            gMap.setIndoorEnabled(false);
 
-        UiSettings ui = gMap.getUiSettings();
-        ui.setCompassEnabled(false);
-        ui.setMapToolbarEnabled(false);
-        ui.setZoomControlsEnabled(false);
-        ui.setMyLocationButtonEnabled(false);
-        ui.setTiltGesturesEnabled(true);
-        ui.setRotateGesturesEnabled(true);
+            UiSettings ui = gMap.getUiSettings();
+            ui.setCompassEnabled(false);
+            ui.setMapToolbarEnabled(false);
+            ui.setZoomControlsEnabled(false);
+            ui.setMyLocationButtonEnabled(false);
+            ui.setTiltGesturesEnabled(true);
+            ui.setRotateGesturesEnabled(true);
 
-        gMap.setPadding(padL, padT, padR, padB);
-        gMap.setOnCameraMoveStartedListener(new GoogleMap.OnCameraMoveStartedListener() {
-            @Override public void onCameraMoveStarted(int reason) {
-                if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
-                    followCar = false;
+            applySafePadding();
+            gMap.setOnCameraMoveStartedListener(new GoogleMap.OnCameraMoveStartedListener() {
+                @Override public void onCameraMoveStarted(int reason) {
+                    if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
+                        followCar = false;
+                    }
                 }
+            });
+
+            ensureIcons();
+
+            if (!Double.isNaN(lastLat) && !Double.isNaN(lastLon)) {
+                applyLocation(lastLat, lastLon, lastBearing, true);
+            } else {
+                // Centro inicial Bogota hasta recibir primer fix GPS
+                gMap.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(4.6533, -74.0836), 13.5f));
             }
-        });
+            if (pendingRoute != null) {
+                renderRoute(pendingRoute);
+                pendingRoute = null;
+            }
+            if (pendingCams != null) {
+                syncCameraMarkers(pendingCams);
+                pendingCams = null;
+            }
+        } catch (Throwable t) {
+            failSafe("onMapReady", t);
+        }
+    }
 
-        ensureIcons();
-
-        if (!Double.isNaN(lastLat) && !Double.isNaN(lastLon)) {
-            applyLocation(lastLat, lastLon, lastBearing, true);
-        } else {
-            // Centro inicial Bogota hasta recibir primer fix GPS
-            gMap.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(4.6533, -74.0836), 13.5f));
-        }
-        if (pendingRoute != null) {
-            renderRoute(pendingRoute);
-            pendingRoute = null;
-        }
-        if (pendingCams != null) {
-            syncCameraMarkers(pendingCams);
-            pendingCams = null;
-        }
+    private void applySafePadding() {
+        if (gMap == null) return;
+        int mw = mapView.getWidth();
+        int mh = mapView.getHeight();
+        if (mw <= 0 || mh <= 0) return; // Esperar a que MapView tenga tamano valido
+        int maxH = (int) (mw * 0.55f);
+        int maxV = (int) (mh * 0.45f);
+        int l = Math.min(padL, maxH);
+        int r = Math.min(padR, Math.max(0, maxH - l));
+        int t = Math.min(padT, maxV);
+        int b = Math.min(padB, Math.max(0, maxV - t));
+        try { gMap.setPadding(l, t, r, b); } catch (Throwable ignored) { }
     }
 
     @Override public void setPadding(int left, int top, int right, int bottom) {
@@ -189,27 +219,27 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
         padT = Math.max(0, top);
         padR = Math.max(0, right);
         padB = Math.max(0, bottom);
-        if (gMap != null) {
-            try { gMap.setPadding(padL, padT, padR, padB); } catch (Throwable ignored) { }
-        }
+        applySafePadding();
     }
 
     @Override public void updateLocation(double lat, double lon, float bearing, float speedKmh) {
         lastLat = lat;
         lastLon = lon;
         if (!Float.isNaN(bearing) && speedKmh >= 4f) lastBearing = bearing;
-        if (gMap != null) applyLocation(lat, lon, lastBearing, false);
+        if (gMap != null) {
+            try { applyLocation(lat, lon, lastBearing, false); }
+            catch (Throwable t) { Guard.log("GoogleMapHost updateLocation: " + t); }
+        }
     }
 
     private void applyLocation(double lat, double lon, float bearing, boolean instant) {
+        if (gMap == null) return;
+        applySafePadding();
         LatLng pos = new LatLng(lat, lon);
         if (carMarker == null) {
-            carMarker = gMap.addMarker(new MarkerOptions()
-                .position(pos)
-                .flat(true)
-                .anchor(0.5f, 0.5f)
-                .rotation(bearing)
-                .icon(carIcon));
+            MarkerOptions mo = new MarkerOptions().position(pos).flat(true).anchor(0.5f, 0.5f).rotation(bearing);
+            if (carIcon != null) mo.icon(carIcon);
+            carMarker = gMap.addMarker(mo);
         } else {
             carMarker.setPosition(pos);
             carMarker.setRotation(bearing);
@@ -337,9 +367,13 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
     }
 
     private void ensureIcons() {
-        if (carIcon == null) carIcon = makeNavArrowIcon();
-        if (camIconAmber == null) camIconAmber = makeCamDotIcon(0xFFF59E0B);
-        if (camIconRed == null) camIconRed = makeCamDotIcon(0xFFEF4444);
+        try {
+            if (carIcon == null) carIcon = makeNavArrowIcon();
+            if (camIconAmber == null) camIconAmber = makeCamDotIcon(0xFFF59E0B);
+            if (camIconRed == null) camIconRed = makeCamDotIcon(0xFFEF4444);
+        } catch (Throwable t) {
+            Guard.log("GoogleMapHost ensureIcons: " + t);
+        }
     }
 
     private BitmapDescriptor makeNavArrowIcon() {

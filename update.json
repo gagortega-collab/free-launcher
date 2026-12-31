@@ -1,6 +1,6 @@
 {
-  "version": "2.58.5",
-  "notes": "# Free Launcher 2.58.5\n\n- Nuevo instalador OTA nativo basado en Android PackageInstaller.Session (API 21+) en ApkInstaller.java para abrir la confirmacion oficial del sistema en Android 9 (Lenovo ZUI) y Android 15 (Mazda 3) sin depender de ACTION_VIEW/content://.\n- Incluye todas las novedades de v2.58.4: mapa hibrido Google Maps SDK + Routes API (trafico en vivo / fallback OSM offline) y SpeedCameraMonitor desacoplado.\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.5",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.5/free-launcher-2.58.5.apk"
+  "version": "2.58.6",
+  "notes": "# Free Launcher 2.58.6\n\n- Correccion critica de cierre/pantalla negra en tema Cristal (Android 9 Lenovo Z5 y Android 15 Mazda 3 RK3326/Mali-G31):\n  - GoogleMapHost ahora se adjunta a la ventana antes de onCreate/onResume, inicializa MapsInitializer, limita setPadding al tamano real del MapView (evita IllegalStateException en moveCamera) y hace fallback seguro a OSM con registro en Guard.log ante cualquier error.\n  - googleMapSlot montado fuera de Cristal.Stage (SurfaceView nunca atrapado en RenderNode).\n  - Vidrio en vivo (cr_live / RuntimeShader AGSL) desactivado por defecto en Android 12-15 para evitar parpadeos negros en Mali-G31.\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.6",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.6/free-launcher-2.58.6.apk"
 }

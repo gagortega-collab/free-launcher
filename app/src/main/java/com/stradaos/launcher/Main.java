@@ -3662,9 +3662,10 @@ public class Main extends Activity {
             centerPager.addPage(vp);
             }
         }
+        FrameLayout mapOuter = card;
         if (crT) {
-            // el vidrio necesita el mapa aparte, sin lo que flota encima
-            crStage = new Cristal.Stage(this, s, SDK >= 31 && prefs.getBoolean("cr_live", true), Cristal.base(MAP_LIGHT));
+            // el vidrio necesita el mapa aparte, sin lo que flota encima; por defecto cr_live=false para evitar pantallazos negros en GPUs Mali-G31 / Android 15
+            crStage = new Cristal.Stage(this, s, SDK >= 31 && prefs.getBoolean("cr_live", false), Cristal.base(MAP_LIGHT));
             card.addView(crStage, new FrameLayout.LayoutParams(-1, -1));
             card = crStage;
         }
@@ -3677,11 +3678,12 @@ public class Main extends Activity {
         osmMapHost = new OsmMapHost(liveMap);
         activeMapHost = osmMapHost;
         if (crT) {
+            // Montar GoogleMapHost (SurfaceView) FUERA de crStage para que RenderNode/RenderEffect nunca perfore en negro el mapa
             googleMapSlot = new FrameLayout(this);
             googleMapSlot.setFocusable(false);
             googleMapSlot.setFocusableInTouchMode(false);
             googleMapSlot.setVisibility(View.GONE);
-            card.addView(googleMapSlot, new FrameLayout.LayoutParams(-1, -1));
+            mapOuter.addView(googleMapSlot, new FrameLayout.LayoutParams(-1, -1));
             h.post(new Runnable() { public void run() { syncMapProvider(); } });
         } else {
             googleMapSlot = null;
@@ -4444,23 +4446,37 @@ public class Main extends Activity {
 
         if (wantGoogle) {
             try {
-                if (googleMapHost == null) {
-                    googleMapHost = new GoogleMapHost(this);
-                    googleMapHost.onCreate(null);
-                    googleMapHost.onStart();
-                    if (resumed) googleMapHost.onResume();
+                boolean fresh = (googleMapHost == null);
+                if (fresh) {
+                    googleMapHost = new GoogleMapHost(this, new Runnable() {
+                        public void run() {
+                            h.post(new Runnable() {
+                                public void run() {
+                                    if (googleMapSlot != null) googleMapSlot.setVisibility(View.GONE);
+                                    if (crStage != null) crStage.setVisibility(View.VISIBLE);
+                                    activeMapHost = osmMapHost;
+                                }
+                            });
+                        }
+                    });
                 }
                 View gv = googleMapHost.getView();
                 if (gv.getParent() != googleMapSlot) {
                     if (gv.getParent() instanceof ViewGroup) ((ViewGroup) gv.getParent()).removeView(gv);
                     googleMapSlot.addView(gv, new FrameLayout.LayoutParams(-1, -1));
                 }
+                googleMapSlot.setVisibility(View.VISIBLE);
+                if (fresh) {
+                    googleMapHost.onCreate(null);
+                    googleMapHost.onStart();
+                    if (resumed) googleMapHost.onResume();
+                }
                 int leftPad = (!vertical && !crRight() && !crHid) ? Math.round((crPX0 + crPW) * s) : Math.round((crRailX + crRailW + 12) * s);
                 int rightPad = (!vertical && crRight() && !crHid) ? Math.round((crPW + 24) * s) : Math.round(16 * s);
                 int topPad = Math.round(56 * s);
                 int botPad = Math.round((crStripH + 24) * s);
                 googleMapHost.setPadding(leftPad, topPad, rightPad, botPad);
-                googleMapSlot.setVisibility(View.VISIBLE);
+                if (crStage != null) crStage.setVisibility(View.INVISIBLE);
                 activeMapHost = googleMapHost;
                 if (!Double.isNaN(wLat) && !Double.isNaN(wLon)) {
                     googleMapHost.updateLocation(wLat, wLon, stableBr, lastOk ? lastKmh : 0f);
@@ -4469,11 +4485,12 @@ public class Main extends Activity {
                 if (rr == null && Nav.active != null) rr = HybridRouteManager.fromNavRoute(Nav.active);
                 if (rr != null) googleMapHost.setRoute(rr);
                 return;
-            } catch (Throwable ignored) {
-                // Fallback seguro a OSM si Play Services falla al instanciar MapView
+            } catch (Throwable t) {
+                Guard.log("syncMapProvider Google fallback: " + t);
             }
         }
         googleMapSlot.setVisibility(View.GONE);
+        if (crStage != null) crStage.setVisibility(View.VISIBLE);
         activeMapHost = osmMapHost;
     }
 
@@ -8845,7 +8862,7 @@ public class Main extends Activity {
             if (out != crPanes.get(crTab)) out.setVisibility(View.INVISIBLE);
             out.setTranslationY(0);
         }});
-        if (SDK >= 31) {
+        if (SDK >= 31 && crStage != null && crStage.live) {
             final FrameLayout fi = in;
             android.animation.ValueAnimator fog = android.animation.ValueAnimator.ofFloat(7 * s, 0);
             fog.setDuration(420);
@@ -19268,8 +19285,8 @@ public class Main extends Activity {
                 prefs.getBoolean("cr_nav", true), new IntCb() { public void on(int i) {
                     prefs.edit().putBoolean("cr_nav", i == 1).apply(); rebuild(); showSettings(settingsCat);
                 }});
-            if (SDK >= 31) toggle(pn, "Vidrio en vivo", "El mapa se desenfoca cuadro a cuadro detrás del vidrio. Apágalo si tu pantalla va lenta",
-                prefs.getBoolean("cr_live", true), new IntCb() { public void on(int i) {
+            if (SDK >= 31) toggle(pn, "Vidrio en vivo", "El mapa se desenfoca cuadro a cuadro detrás del vidrio. Apágalo si tu pantalla parpadea o va lenta",
+                prefs.getBoolean("cr_live", false), new IntCb() { public void on(int i) {
                     prefs.edit().putBoolean("cr_live", i == 1).apply(); rebuild(); showSettings(settingsCat);
                 }});
             return;
