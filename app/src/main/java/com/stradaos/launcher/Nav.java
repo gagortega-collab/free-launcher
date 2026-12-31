@@ -2462,15 +2462,41 @@ public class Nav {
         speakRaw(c, msg);
     }
 
+    private static Object navFocusReq; // AudioFocusRequest (API 26+)
+
     @SuppressWarnings("deprecation")
     private static void requestNavFocus(Context c, int approxMs) {
         if (c == null) return;
+        // Por defecto "mix": mezcla la voz de navegacion sobre la musica SIN pedir AudioFocus,
+        // evitando que pantallas Android 15 / Bluetooth pausen el reproductor en cada indicacion.
+        String mode = c.getSharedPreferences("launcher", 0).getString("nav_voice_mode", "mix");
+        if (!"duck".equals(mode)) {
+            FytSound.hold(Math.max(2500, approxMs), tts);
+            return;
+        }
         FytSound.hold(Math.max(2500, approxMs), tts);   // 2.58 (#129): solo FYT; en las demás no hace nada
         try {
             if (duckAm == null) duckAm = (AudioManager) c.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
             if (duckAm == null) return;
             UI.removeCallbacks(ABANDON_FOCUS);
-            int res = duckAm.requestAudioFocus(FOCUS_LS, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            int res;
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+                android.media.AudioFocusRequest req = new android.media.AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(attrs)
+                    .setWillPauseWhenDucked(false)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(FOCUS_LS)
+                    .build();
+                navFocusReq = req;
+                res = duckAm.requestAudioFocus(req);
+            } else {
+                res = duckAm.requestAudioFocus(FOCUS_LS, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            }
             if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) hasAudioFocus = true;
             UI.postDelayed(ABANDON_FOCUS, Math.max(2500, Math.min(14000, approxMs)));
         } catch (Throwable ignored) { }
@@ -2480,9 +2506,16 @@ public class Nav {
     static void abandonNavFocus() {
         UI.removeCallbacks(ABANDON_FOCUS);
         if (hasAudioFocus && duckAm != null) {
-            try { duckAm.abandonAudioFocus(FOCUS_LS); } catch (Throwable ignored) { }
+            try {
+                if (Build.VERSION.SDK_INT >= 26 && navFocusReq instanceof android.media.AudioFocusRequest) {
+                    duckAm.abandonAudioFocusRequest((android.media.AudioFocusRequest) navFocusReq);
+                } else {
+                    duckAm.abandonAudioFocus(FOCUS_LS);
+                }
+            } catch (Throwable ignored) { }
         }
         hasAudioFocus = false;
+        navFocusReq = null;
     }
 
     public static void speakRaw(final Context c, final String text) {
@@ -2502,6 +2535,12 @@ public class Nav {
                                         int res = tts.setLanguage(I18n.loc);
                                         if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                                             tts.setLanguage(new Locale(I18n.lang));
+                                        }
+                                        if (Build.VERSION.SDK_INT >= 21) {
+                                            tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                                .build());
                                         }
                                         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                                             public void onStart(String utteranceId) { }

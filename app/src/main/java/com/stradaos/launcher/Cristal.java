@@ -115,6 +115,8 @@ final class Cristal {
 
         void add(Glass g) { if (!glasses.contains(g)) glasses.add(g); }
 
+        void redrawGlass() { for (int i = 0; i < glasses.size(); i++) glasses.get(i).invalidate(); }
+
         void kids(Canvas c) { super.dispatchDraw(c); }
 
         Object node() { return node; }
@@ -312,9 +314,19 @@ final class Cristal {
             if (shadow) drawShadow(c, w, h, k);
             getLocationInWindow(la);
             if (!back(c, w, h, k)) {
-                pVeil.setColor(base(light));
-                r.set(0, 0, w, h);
-                c.drawRoundRect(r, k, k, pVeil);
+                boolean overGoogle = stage != null && stage.getVisibility() != VISIBLE;
+                if (overGoogle) {
+                    // Sobre Google Maps (SurfaceView): translucidez alfa ahumada nativa (60 FPS sin shaders ni blur)
+                    if (veil != NAV) {
+                        pVeil.setColor(light ? 0xA8EDF2F8 : 0x8C0A1220);
+                        r.set(0, 0, w, h);
+                        c.drawRoundRect(r, k, k, pVeil);
+                    }
+                } else {
+                    pVeil.setColor(base(light));
+                    r.set(0, 0, w, h);
+                    c.drawRoundRect(r, k, k, pVeil);
+                }
             }
             r.set(0, 0, w, h);
             pVeil.setColor(veil);
@@ -357,9 +369,9 @@ final class Cristal {
                 new float[]{0f, 0.28f, 0.6f, 1f}, Shader.TileMode.CLAMP));
         }
 
-        /** El mapa desenfocado detrás de la pieza. false si todavía no hay mapa. */
+        /** El mapa desenfocado detrás de la pieza. false si todavía no hay mapa o si Google Maps está encima. */
         private boolean back(Canvas c, int w, int h, float k) {
-            if (stage == null || stage.getWidth() <= 0) return false;
+            if (stage == null || stage.getVisibility() != VISIBLE || stage.getWidth() <= 0) return false;
             stage.getLocationInWindow(lb);
             float dx = lb[0] - la[0], dy = lb[1] - la[1];
             if (stage.live && c.isHardwareAccelerated()) {

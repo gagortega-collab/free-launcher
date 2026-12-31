@@ -4466,7 +4466,7 @@ public class Main extends Activity {
                             h.post(new Runnable() {
                                 public void run() {
                                     if (googleMapSlot != null) googleMapSlot.setVisibility(View.GONE);
-                                    if (crStage != null) crStage.setVisibility(View.VISIBLE);
+                                    if (crStage != null) { crStage.setVisibility(View.VISIBLE); crStage.redrawGlass(); }
                                     activeMapHost = osmMapHost;
                                 }
                             });
@@ -4489,7 +4489,7 @@ public class Main extends Activity {
                 int topPad = Math.round(56 * s);
                 int botPad = Math.round((crStripH + 24) * s);
                 googleMapHost.setPadding(leftPad, topPad, rightPad, botPad);
-                if (crStage != null) crStage.setVisibility(View.INVISIBLE);
+                if (crStage != null) { crStage.setVisibility(View.INVISIBLE); crStage.redrawGlass(); }
                 activeMapHost = googleMapHost;
                 if (!Double.isNaN(wLat) && !Double.isNaN(wLon)) {
                     googleMapHost.updateLocation(wLat, wLon, stableBr, lastOk ? lastKmh : 0f);
@@ -4504,7 +4504,7 @@ public class Main extends Activity {
         }
         if (googleMapHost != null) googleMapHost.onPause();
         googleMapSlot.setVisibility(View.GONE);
-        if (crStage != null) crStage.setVisibility(View.VISIBLE);
+        if (crStage != null) { crStage.setVisibility(View.VISIBLE); crStage.redrawGlass(); }
         activeMapHost = osmMapHost;
     }
 
@@ -16201,6 +16201,18 @@ public class Main extends Activity {
         if (ppanel != null) ppanel.setSpeed(kmh < 2 ? 0 : conv, ok);
         try { speedWarn(ok && kmh >= 2 ? conv : 0); } catch (Throwable ignored) { }
         try { limitCheck(ok && kmh >= 2 ? conv : 0); } catch (Throwable ignored) { }
+        float marioKmh = fromObd ? kmh : speedFix(kmh);
+        if (motoDash != null && motoTel != null) {
+            motoTel.update(ok ? (marioKmh < 2 ? 0 : marioKmh) : 0f, ok, limitShown());
+            motoDash.syncAll();
+        }
+        try {
+            SpeedCameraMonitor.CameraAlert ca = camMonitor.lastAlert();
+            SessionLog.sample(this, lastOk ? lastKmh : 0f, ob, kmh < 2 ? 0 : conv, useMph(),
+                ok ? (marioKmh < 2 ? 0 : marioKmh) : 0f, wLat, wLon, stableBr,
+                ca != null ? ca.level : 0, ca != null ? ca.distM : -1,
+                ca != null ? ca.id : null);
+        } catch (Throwable ignored) { }
         if (speedTv == null) return;
         float v = conv;
         speedTv.setText(ok ? String.valueOf(Math.round(kmh < 2 ? 0 : v)) : "--");
@@ -16213,19 +16225,7 @@ public class Main extends Activity {
         if (mgGauge != null) mgGauge.setSpeed(kmh < 2 ? 0 : v, ok);
         if (hlFace != null) { hlFace.setSpeed(kmh < 2 ? 0 : v, ok); hlFace.setLimit(limitShown()); haloData(); }
         if (crStripV != null) crStripV.setSpeed(kmh < 2 ? 0 : v, ok);
-        float marioKmh = fromObd ? kmh : speedFix(kmh);
         if (crMario != null) crMario.setSpeedKmh(ok ? (marioKmh < 2 ? 0 : marioKmh) : 0);
-        if (motoDash != null && motoTel != null) {
-            motoTel.update(ok ? (marioKmh < 2 ? 0 : marioKmh) : 0f, ok, limitShown());
-            motoDash.syncAll();
-        }
-        try {
-            SpeedCameraMonitor.CameraAlert ca = camMonitor.lastAlert();
-            SessionLog.sample(this, lastOk ? lastKmh : 0f, ob, kmh < 2 ? 0 : v, useMph(),
-                ok ? (marioKmh < 2 ? 0 : marioKmh) : 0f, wLat, wLon, stableBr,
-                ca != null ? ca.level : 0, ca != null ? ca.distM : -1,
-                ca != null ? ca.id : null);
-        } catch (Throwable ignored) { }
         if (crBig != null) crBig.setSpeed(kmh < 2 ? 0 : v, ok);
         crLimit();
         if (mgSpeedHead != null) mgSpeedHead.setText(I18n.t("Velocidad") + " · " + (fromObd ? "OBD" : "GPS"));
@@ -19807,6 +19807,11 @@ public class Main extends Activity {
             toggle(nv, "Voz de navegación", "Indicaciones paso a paso habladas durante el recorrido", prefs.getBoolean("nav_voice", true), new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean("nav_voice", i == 1).apply(); showSettings(settingsCat);
             }});
+            String vMode = prefs.getString("nav_voice_mode", "mix");
+            segmented(nv, "Audio de voz con música", "Mezclar evita pausar la música en pantallas Android / Bluetooth",
+                new String[]{"Mezclar", "Atenuar"}, "duck".equals(vMode) ? 1 : 0, new IntCb() { public void on(int i) {
+                    prefs.edit().putString("nav_voice_mode", i == 1 ? "duck" : "mix").apply(); showSettings(settingsCat);
+                }});
             toggle(nv, "Tráfico en vivo", "Muestra congestión en el mapa y evita trancones (usa clave gratis de TomTom)", prefs.getBoolean("map_traffic", false), new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean("map_traffic", i == 1).apply();
                 LiveMapView.clearTrafficCache();
@@ -21105,7 +21110,7 @@ public class Main extends Activity {
                 MsgCenter.pushDemo("Camila", "¿Ya vienes en camino? Maneja con cuidado.");
             }
         });
-        toggle(fc, "Alerta de fotomultas (Bogotá, Cund., Tolima y Boyacá)", "Borde ámbar a 450 m y rojo a 50 m o por exceso de velocidad hasta pasar 10 m (" + SpeedCams.all().size() + " cámaras)",
+        toggle(fc, "Alerta de fotomultas (Bogotá, Cund., Tolima y Boyacá)", "Borde ámbar a 450 m y rojo a 100–120 m o por exceso de velocidad (" + SpeedCams.all().size() + " cámaras)",
             prefs.getBoolean("fc_on", true), new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean("fc_on", i == 1).apply();
                 if (i == 0) updateEdgeAlert(null);

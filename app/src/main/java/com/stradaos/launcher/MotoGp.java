@@ -161,7 +161,10 @@ final class MotoGp {
         private TextView pillMil;
         private TextView pillNavTop;
         private TextView pillMsg;
-        private TextView pillClock;
+        private LinearLayout pillClockBox;
+        private TextView clockTimeTv;
+        private View clockSep;
+        private TextView clockBatTv;
         private TextView btnDayNight;
         private TextView btnApps;
         private TextView btnSettings;
@@ -187,13 +190,16 @@ final class MotoGp {
         private TextView camSub;
         private TextView camDist;
 
-        // Fila OBD2
+        // Fila OBD2 (con modo compacto horizontal en SOLO GPS cuando Aceite y Bateria estan ocultos)
+        private LinearLayout obdRow;
         private LinearLayout cardFuel, cardOil, cardBat;
+        private LinearLayout fuelTopRow, fuelBotRow;
         private TextView fuelLbl, fuelStatus, fuelPctText, fuelTag;
         private FrameLayout fuelBarTrack;
         private View fuelBarFill;
         private TextView oilLbl, oilStatus, oilVal;
         private TextView batLbl, batStatus, batVal;
+        private boolean lastObdCardsShown = true;
 
         // Dock inferior guantes
         private LinearLayout btnMusicPlay;
@@ -363,11 +369,29 @@ final class MotoGp {
             });
             right.addView(pillMsg, pillLp(true));
 
-            pillClock = mkText(c, "11:40 · 92%", 11f, true);
-            pillClock.setGravity(Gravity.CENTER);
-            pillClock.setPadding(px(8), 0, px(8), 0);
-            pillClock.setSingleLine(true);
-            right.addView(pillClock, pillLp(true));
+            // Pildora protagonica de Hora + Bateria del telefono (grande y legible en manubrio)
+            pillClockBox = new LinearLayout(c);
+            pillClockBox.setOrientation(LinearLayout.HORIZONTAL);
+            pillClockBox.setGravity(Gravity.CENTER_VERTICAL);
+            pillClockBox.setPadding(px(10), 0, px(10), 0);
+
+            clockTimeTv = mkText(c, "12:00", 16.5f, true);
+            clockTimeTv.setSingleLine(true);
+            pillClockBox.addView(clockTimeTv);
+
+            clockSep = new View(c);
+            LinearLayout.LayoutParams seplp = new LinearLayout.LayoutParams(Math.max(1, px(1.5f)), px(14));
+            seplp.leftMargin = px(7);
+            seplp.rightMargin = px(7);
+            pillClockBox.addView(clockSep, seplp);
+
+            clockBatTv = mkText(c, "92%", 14.5f, true);
+            clockBatTv.setSingleLine(true);
+            pillClockBox.addView(clockBatTv);
+
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, px(34));
+            clp.leftMargin = px(5);
+            right.addView(pillClockBox, clp);
 
             btnDayNight = mkText(c, "AUTO", 10.5f, true);
             btnDayNight.setGravity(Gravity.CENTER);
@@ -402,7 +426,7 @@ final class MotoGp {
             right.addView(btnSettings, pillLp(true));
 
             topBar.addView(right, new LinearLayout.LayoutParams(-2, -2));
-            rootCol.addView(topBar, new LinearLayout.LayoutParams(-1, px(38)));
+            rootCol.addView(topBar, new LinearLayout.LayoutParams(-1, px(42)));
         }
 
         private LinearLayout.LayoutParams pillLp(boolean leftGap) {
@@ -472,9 +496,9 @@ final class MotoGp {
 
             leftCol.addView(clusterBox, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-            // 2. Fila de Telemetria OBD2 (56 dp, etiquetas 1 sola linea sin recortes)
-            LinearLayout obdRow = buildObdRow(c);
-            LinearLayout.LayoutParams orlp = new LinearLayout.LayoutParams(-1, px(56));
+            // 2. Fila de Telemetria OBD2 (auto-oculta Aceite y Bateria en modo SOLO GPS)
+            obdRow = buildObdRow(c);
+            LinearLayout.LayoutParams orlp = new LinearLayout.LayoutParams(-1, px(44));
             orlp.topMargin = px(6);
             leftCol.addView(obdRow, orlp);
 
@@ -627,33 +651,45 @@ final class MotoGp {
             cardFuel.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_MOTO, dayMode); }
             });
-            LinearLayout fTop = new LinearLayout(c);
-            fTop.setOrientation(LinearLayout.HORIZONTAL);
+            fuelTopRow = new LinearLayout(c);
+            fuelTopRow.setOrientation(LinearLayout.HORIZONTAL);
+            fuelTopRow.setGravity(Gravity.CENTER_VERTICAL);
             fuelLbl = mkText(c, "COMBUSTIBLE", 9.5f, true);
             fuelLbl.setSingleLine(true);
             fuelStatus = mkText(c, "OK", 9.5f, true);
             fuelStatus.setSingleLine(true);
-            fTop.addView(fuelLbl, new LinearLayout.LayoutParams(0, -2, 1f));
-            fTop.addView(fuelStatus);
-            cardFuel.addView(fTop);
+            fuelTopRow.addView(fuelLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+            fuelTopRow.addView(fuelStatus);
+            cardFuel.addView(fuelTopRow);
 
             fuelBarTrack = new FrameLayout(c);
             fuelBarFill = new View(c);
             fuelBarTrack.addView(fuelBarFill, new LayoutParams(px(60), -1));
+            fuelBarTrack.addOnLayoutChangeListener(new OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                    int nw = r - l;
+                    if (nw > 0 && nw != (or - ol)) {
+                        LayoutParams lp = (LayoutParams) fuelBarFill.getLayoutParams();
+                        lp.width = Math.max(0, Math.round(nw * (Math.round(tel.fuelPct) / 100f)));
+                        fuelBarFill.setLayoutParams(lp);
+                    }
+                }
+            });
             LinearLayout.LayoutParams ftlp = new LinearLayout.LayoutParams(-1, px(9));
             ftlp.topMargin = px(4);
             ftlp.bottomMargin = px(4);
             cardFuel.addView(fuelBarTrack, ftlp);
 
-            LinearLayout fBot = new LinearLayout(c);
-            fBot.setOrientation(LinearLayout.HORIZONTAL);
+            fuelBotRow = new LinearLayout(c);
+            fuelBotRow.setOrientation(LinearLayout.HORIZONTAL);
+            fuelBotRow.setGravity(Gravity.CENTER_VERTICAL);
             fuelPctText = mkText(c, "75%", 11.5f, true);
             fuelPctText.setSingleLine(true);
             fuelTag = mkText(c, "VIRTUAL", 9f, true);
             fuelTag.setSingleLine(true);
-            fBot.addView(fuelPctText, new LinearLayout.LayoutParams(0, -2, 1f));
-            fBot.addView(fuelTag);
-            cardFuel.addView(fBot);
+            fuelBotRow.addView(fuelPctText, new LinearLayout.LayoutParams(0, -2, 1f));
+            fuelBotRow.addView(fuelTag);
+            cardFuel.addView(fuelBotRow);
             row.addView(cardFuel, new LinearLayout.LayoutParams(0, -1, 1.45f));
 
             // 2. Aceite SOCS (etiqueta 1 linea -> valor nunca se recorta en 55%)
@@ -901,8 +937,11 @@ final class MotoGp {
             pillNavTop.setTextColor(txt);
             pillMsg.setBackground(boxBg(bgCard, 0xFF22C55E, 8, 1));
             pillMsg.setTextColor(txt);
-            pillClock.setBackground(boxBg(bgCard, border, 8, 1));
-            pillClock.setTextColor(txt);
+            int bgCard2 = day ? 0xFFE4E9F1 : 0xFF121822;
+            int borderStrong = day ? 0xFF000000 : 0xFF39465C;
+            pillClockBox.setBackground(boxBg(bgCard2, borderStrong, 8, 1.2f));
+            clockTimeTv.setTextColor(txt);
+            clockSep.setBackgroundColor(borderStrong);
             btnDayNight.setBackground(boxBg(bgCard, border, 8, 1));
             btnDayNight.setTextColor(txt);
             String prefM = tel.getDayModePref();
@@ -967,11 +1006,20 @@ final class MotoGp {
             int red = dayMode ? 0xFFD90429 : 0xFFFF2A3C;
             int dim = dayMode ? 0xFF3D4859 : 0xFF9AA7BC;
 
+            int cyan = dayMode ? 0xFF0077B6 : 0xFF18C8FF;
             GradientDrawable dotBg = new GradientDrawable();
             dotBg.setShape(GradientDrawable.OVAL);
-            dotBg.setColor(tel.obdConnected ? green : 0xFF738096);
+            if (tel.obdConnected) {
+                dotBg.setColor(green);
+                obdText.setText("OBD2");
+            } else if (tel.gpsFix) {
+                dotBg.setColor(cyan);
+                obdText.setText("GPS OK");
+            } else {
+                dotBg.setColor(amber);
+                obdText.setText("GPS...");
+            }
             obdDot.setBackground(dotBg);
-            obdText.setText(tel.obdConnected ? "OBD2" : "GPS");
             if (tel.milActive) {
                 pillMil.setText("MIL " + tel.dtcCode);
                 pillMil.setVisibility(VISIBLE);
@@ -985,6 +1033,9 @@ final class MotoGp {
             marioHudGear.setText("MARCHA " + tel.gear);
 
             updateTripLabel();
+
+            // Oculta automaticamente Aceite y Bateria si no hay OBD2 conectado (modo compacto horizontal)
+            applyObdCardsVisibility(tel.obdConnected);
 
             // Combustible Virtual (barra + %, sin litros)
             int f = Math.round(tel.fuelPct);
@@ -1153,7 +1204,70 @@ final class MotoGp {
                     if (lvl >= 0 && sc > 0) pct = Math.round(lvl * 100f / sc);
                 }
             } catch (Throwable ignored) { }
-            pillClock.setText(pct >= 0 ? (hhmm + " · " + pct + "%") : hhmm);
+            clockTimeTv.setText(hhmm);
+            if (pct >= 0) {
+                clockSep.setVisibility(VISIBLE);
+                clockBatTv.setVisibility(VISIBLE);
+                clockBatTv.setText(pct + "%");
+                int batCol = pct <= 15 ? (dayMode ? 0xFFD90429 : 0xFFFF2A3C)
+                    : pct <= 35 ? (dayMode ? 0xFFD48200 : 0xFFFFB020)
+                    : (dayMode ? 0xFF14963F : 0xFF35E26B);
+                clockBatTv.setTextColor(batCol);
+            } else {
+                clockSep.setVisibility(GONE);
+                clockBatTv.setVisibility(GONE);
+            }
+        }
+
+        private void applyObdCardsVisibility(boolean showObdCards) {
+            if (showObdCards == lastObdCardsShown && obdRow != null) return;
+            lastObdCardsShown = showObdCards;
+            cardOil.setVisibility(showObdCards ? VISIBLE : GONE);
+            cardBat.setVisibility(showObdCards ? VISIBLE : GONE);
+
+            LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) obdRow.getLayoutParams();
+            rlp.height = px(showObdCards ? 56 : 42);
+            obdRow.setLayoutParams(rlp);
+
+            if (showObdCards) {
+                cardFuel.setOrientation(LinearLayout.VERTICAL);
+                cardFuel.setPadding(px(9), px(4), px(9), px(4));
+                fuelTopRow.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                ((LinearLayout.LayoutParams) fuelLbl.getLayoutParams()).weight = 1f;
+                ((LinearLayout.LayoutParams) fuelLbl.getLayoutParams()).width = 0;
+                ((LinearLayout.LayoutParams) fuelStatus.getLayoutParams()).leftMargin = 0;
+
+                LinearLayout.LayoutParams ftlp = new LinearLayout.LayoutParams(-1, px(9));
+                ftlp.topMargin = px(4);
+                ftlp.bottomMargin = px(4);
+                fuelBarTrack.setLayoutParams(ftlp);
+
+                fuelBotRow.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                ((LinearLayout.LayoutParams) fuelPctText.getLayoutParams()).weight = 1f;
+                ((LinearLayout.LayoutParams) fuelPctText.getLayoutParams()).width = 0;
+                fuelPctText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                ((LinearLayout.LayoutParams) fuelTag.getLayoutParams()).leftMargin = 0;
+            } else {
+                cardFuel.setOrientation(LinearLayout.HORIZONTAL);
+                cardFuel.setGravity(Gravity.CENTER_VERTICAL);
+                cardFuel.setPadding(px(12), 0, px(12), 0);
+
+                fuelTopRow.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+                ((LinearLayout.LayoutParams) fuelLbl.getLayoutParams()).weight = 0f;
+                ((LinearLayout.LayoutParams) fuelLbl.getLayoutParams()).width = -2;
+                ((LinearLayout.LayoutParams) fuelStatus.getLayoutParams()).leftMargin = px(6);
+
+                LinearLayout.LayoutParams ftlp = new LinearLayout.LayoutParams(0, px(10), 1f);
+                ftlp.leftMargin = px(10);
+                ftlp.rightMargin = px(10);
+                fuelBarTrack.setLayoutParams(ftlp);
+
+                fuelBotRow.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+                ((LinearLayout.LayoutParams) fuelPctText.getLayoutParams()).weight = 0f;
+                ((LinearLayout.LayoutParams) fuelPctText.getLayoutParams()).width = -2;
+                fuelPctText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                ((LinearLayout.LayoutParams) fuelTag.getLayoutParams()).leftMargin = px(6);
+            }
         }
 
         private TextView mkText(Context c, String s, float sp, boolean bold) {

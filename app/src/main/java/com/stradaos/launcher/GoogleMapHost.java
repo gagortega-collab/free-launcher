@@ -293,11 +293,17 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
             try { destMarker.remove(); } catch (Throwable ignored) { }
             destMarker = null;
         }
+        // Sin ruta activa: mostrar trafico global de la ciudad
+        if (gMap != null) {
+            try { gMap.setTrafficEnabled(true); } catch (Throwable ignored) { }
+        }
     }
 
     private void renderRoute(HybridRouteManager.RouteResult r) {
         clearRoute();
         if (gMap == null || r == null || r.path == null || r.path.size() < 2) return;
+        // Con ruta activa: ocultar trafico global para evitar congestion visual; solo nuestra ruta muestra colores de trafico
+        try { gMap.setTrafficEnabled(false); } catch (Throwable ignored) { }
 
         List<LatLng> pts = new ArrayList<LatLng>(r.path.size());
         for (int i = 0; i < r.path.size(); i++) {

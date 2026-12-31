@@ -39,6 +39,7 @@ final class MotoTelemetry {
     volatile int tpsPct;
     volatile int loadPct;
     volatile boolean obdConnected;
+    volatile boolean gpsFix;
     volatile boolean milActive;
     volatile String dtcCode = "";
     volatile int speedLimit = 50;
@@ -97,6 +98,7 @@ final class MotoTelemetry {
 
         boolean live = Obd.status == Obd.LIVE;
         obdConnected = live;
+        gpsFix = gpsOk;
 
         // Velocidad: OBD prioritario si conectado y reportando, si no GPS
         float spd = 0f;

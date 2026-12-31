@@ -29,8 +29,8 @@ final class SpeedCameraMonitor {
     private static final double BBOX_DEG = 0.012;
     private static final double MARKER_RADIUS_M = 1000.0;
     private static final double ALERT_DIST_M = 450.0;
-    private static final double RED_DIST_M = 50.0;
-    private static final double PASS_HOLD_M = 10.0;
+    private static final double RED_DIST_MIN_M = 100.0;
+    private static final double PASS_HOLD_M = 18.0;
     private static final int MAX_MARKERS = 5;
 
     static final class CameraPoint {
@@ -90,6 +90,7 @@ final class SpeedCameraMonitor {
     private final android.os.Handler beepHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private volatile CameraAlert lastAlert;
     private String trackedId;
+    private int trackedLevel;
     private String lastBeepId;
     private long lastBeepMs;
 
@@ -161,25 +162,39 @@ final class SpeedCameraMonitor {
             boolean opposite = hasBrg && bearings[i] >= 0 && angleDiff(heading, bearings[i]) > 45.0;
             boolean isHot = false;
 
-            if (!opposite && dist <= ALERT_DIST_M + 15.0) {
+            if (!opposite && dist <= ALERT_DIST_M + 20.0) {
                 double ahead = dist;
                 boolean inCorridor = true;
                 if (hasBrg) {
-                    double relRad = Math.toRadians(angleDiffSigned(heading, brgToCam));
+                    double signedDeg = angleDiffSigned(heading, brgToCam);
+                    double relDeg = Math.abs(signedDeg);
+                    double relRad = Math.toRadians(signedDeg);
                     ahead = dist * Math.cos(relRad);
                     double cross = Math.abs(dist * Math.sin(relRad));
-                    if (cross > 48.0) inCorridor = false;
+                    // Cono adaptativo: detecta desde 450 m incluso en curvas suaves (hasta 30% de dist, max ~135 m),
+                    // y se estrecha a 55 m cerca de la camara para seguir descartando vias paralelas.
+                    double maxCross = Math.max(55.0, dist * 0.30);
+                    boolean isTracked = ids[i].equals(trackedId);
+                    if (ahead >= 0) {
+                        if (!isTracked && (relDeg > 32.0 || cross > maxCross)) inCorridor = false;
+                        else if (isTracked && cross > maxCross + 20.0) inCorridor = false;
+                    } else {
+                        if (!isTracked && dist > PASS_HOLD_M + 6.0) inCorridor = false;
+                    }
                 }
 
                 if (inCorridor) {
                     boolean over = speedKmh > (maxSpeeds[i] + 3f);
+                    // Alerta roja anticipada (~4.5 s antes de la camara, minimo 100 m) para compensar lag GPS y dar tiempo de frenado
+                    double redDistM = Math.max(RED_DIST_MIN_M, (speedKmh / 3.6) * 4.5);
                     int lvl = ALERT_NONE;
                     if (ahead >= 0 && ahead <= ALERT_DIST_M) {
-                        if (over || ahead <= RED_DIST_M) lvl = ALERT_RED;
+                        if (over || ahead <= redDistM) lvl = ALERT_RED;
                         else lvl = ALERT_AMBER;
                     } else if (ahead < 0 && ahead >= -PASS_HOLD_M
                             && (ids[i].equals(trackedId) || dist <= PASS_HOLD_M + 4.0)) {
-                        lvl = ALERT_RED;
+                        // Al pasar la camara conserva el color que traia (no salta a rojo de golpe si ibas bien)
+                        lvl = (over || trackedLevel == ALERT_RED) ? ALERT_RED : ALERT_AMBER;
                     }
 
                     if (lvl != ALERT_NONE) {
@@ -211,13 +226,17 @@ final class SpeedCameraMonitor {
 
         CameraAlert alert;
         if (bestIdx >= 0 && bestLevel != ALERT_NONE) {
-            if (bestAhead >= -PASS_HOLD_M) trackedId = ids[bestIdx];
+            if (bestAhead >= -PASS_HOLD_M) {
+                trackedId = ids[bestIdx];
+                trackedLevel = bestLevel;
+            }
             alert = new CameraAlert(bestLevel, ids[bestIdx], labels[bestIdx], maxSpeeds[bestIdx], bestDist, bestAhead, bestOver);
             if (bestLevel == ALERT_RED && bestOver && soundEnabled) {
                 maybeBeep(ids[bestIdx]);
             }
         } else {
             trackedId = null;
+            trackedLevel = ALERT_NONE;
             alert = new CameraAlert(ALERT_NONE, null, "", 0, -1, 0, false);
         }
 
