@@ -326,8 +326,10 @@ public class Main extends Activity {
         maybeWelcomeAtBoot();
         maybeBootApp();
         SpeedCams.syncIfNeeded(this, false, new Runnable() {
-            public void run() { h.post(new Runnable() { public void run() { if (liveMap != null) liveMap.invalidate(); } }); }
+            public void run() { h.post(new Runnable() { public void run() { camMonitor.reloadFromCache(); if (liveMap != null) liveMap.invalidate(); } }); }
         });
+        camMonitor.init(this);
+        initNetworkMonitor();
         SessionLog.startSession(this, crMotoScale(), prefs.getString("theme", "cristal"));
         SessionLog.syncToGitHub(this, false, null);
         MsgCenter.setListener(new MsgCenter.Listener() {
@@ -544,6 +546,7 @@ public class Main extends Activity {
         Nav.shutdownTts();
         MsgCenter.setListener(null);
         MsgCenter.shutdownTts();
+        releaseHybridMap();
         try { LinkServer.stop(); } catch (Throwable ignored) { }
         Guard.stopWatchdog();
         super.onDestroy();
@@ -564,6 +567,7 @@ public class Main extends Activity {
             if (winShown && SDK < 29 && SystemClock.elapsedRealtime() - winTouchAt > 1200) { h.removeCallbacks(winClosed); h.postDelayed(winClosed, 900); }
         }
         if (videoCard != null) videoCard.onResume();
+        if (googleMapHost != null) googleMapHost.onResume();
         Obd.addListener(obdWatch);
         obdEnsure("de vuelta en Free Launcher", true);
         try { odoFromObd(); } catch (Throwable ignored) { }   // lo recorrido con el escáner mientras StradaOS estaba detrás
@@ -771,6 +775,7 @@ public class Main extends Activity {
         resumed = false;
         front = false;
         if (videoCard != null) videoCard.onPause();
+        if (googleMapHost != null) googleMapHost.onPause();
         Obd.removeListener(obdWatch);
         if (obdDlg != null) obdDlg.stopDiscovery();
         h.removeCallbacks(idleRun);
@@ -3669,6 +3674,18 @@ public class Main extends Activity {
         liveMap = new LiveMapView(this, s, crT ? 0 : 20 * s);
         liveMap.soft = crT && SDK >= 21;
         card.addView(liveMap, new FrameLayout.LayoutParams(-1, -1));
+        osmMapHost = new OsmMapHost(liveMap);
+        activeMapHost = osmMapHost;
+        if (crT) {
+            googleMapSlot = new FrameLayout(this);
+            googleMapSlot.setFocusable(false);
+            googleMapSlot.setFocusableInTouchMode(false);
+            googleMapSlot.setVisibility(View.GONE);
+            card.addView(googleMapSlot, new FrameLayout.LayoutParams(-1, -1));
+            h.post(new Runnable() { public void run() { syncMapProvider(); } });
+        } else {
+            googleMapSlot = null;
+        }
         // Aurora: esquinas redondas de verdad sobre el fondo y el mapa un poco translúcido
         // (Mirage Glass: el mapa va nítido dentro del vidrio; sus esquinas las tapa Mirage.Corners)
         if (premium && premBg != null && !Prem.mirage() && !crT) liveMap.setBackdrop(premBg, premBgHolder, Prem.halo() ? 1f : Prem.mapAlpha(MAP_LIGHT));   // Halo: solo las esquinas
@@ -4342,11 +4359,16 @@ public class Main extends Activity {
             }
             // 2.48 (#93, #96, #101): límite de la vía y alertas de vía, con o sin ruta
             try { if (RoadInfo.update(this, l)) { paintLimitSign(); paintRoadAlert(); } } catch (Throwable ignored) { }
-            // Fotomultas Bogota (200 m amarillo, 50 m rojo hasta +10 m)
+            // Fotomultas desacopladas (Google Maps + OSM): <=450 m ambar, >limite+3 o <=50 m rojo hasta +10 m
             try {
                 if (prefs.getBoolean("fc_on", true)) {
-                    float cKmh = l.hasSpeed() ? l.getSpeed() * 3.6f : lastKmh;
-                    updateEdgeAlert(SpeedCams.evaluate(this, l, cKmh));
+                    final float cKmh = l.hasSpeed() ? l.getSpeed() * 3.6f : lastKmh;
+                    camMonitor.onLocation(l, cKmh, prefs.getBoolean("fc_sound", true), new SpeedCameraMonitor.OnCameraAlertListener() {
+                        public void onCameraAlert(SpeedCameraMonitor.CameraAlert alert, java.util.List<SpeedCameraMonitor.CameraPoint> nearby) {
+                            updateEdgeAlertCam(alert);
+                            if (activeMapHost != null) activeMapHost.syncCameraMarkers(nearby);
+                        }
+                    });
                 } else {
                     updateEdgeAlert(null);
                 }
@@ -4356,6 +4378,10 @@ public class Main extends Activity {
         float kmh = l.hasSpeed() ? l.getSpeed() * 3.6f : 0;
         float br = stableBr = smoothBearing(stableBr, l.hasBearing() ? l.getBearing() : Float.NaN, kmh);
         liveMap.setPosition(l.getLatitude(), l.getLongitude(), br, kmh);
+        if (activeMapHost != null && activeMapHost.isGoogle()) {
+            activeMapHost.updateLocation(l.getLatitude(), l.getLongitude(), br, kmh);
+            hybridRoutes.checkRerouteIfNeeded(true, l.getLatitude(), l.getLongitude(), hybridRouteCb);
+        }
         // 2.43 (#85): nombre de la calle debajo de la flecha (del archivo .map o por internet, con calma)
         if (LiveMapView.roadLabel && !roadDemo) RoadName.update(this, l.getLatitude(), l.getLongitude(), br);
         // 2.49: calles que cruzan (globitos como en Google Maps)
@@ -4365,6 +4391,128 @@ public class Main extends Activity {
     }
 
     private SpeedCams.EdgeAlertView edgeAlert;
+    private FrameLayout googleMapSlot;
+    private GoogleMapHost googleMapHost;
+    private OsmMapHost osmMapHost;
+    private MapHostController activeMapHost;
+    private final HybridRouteManager hybridRoutes = new HybridRouteManager();
+    private final SpeedCameraMonitor camMonitor = new SpeedCameraMonitor();
+    private android.net.ConnectivityManager.NetworkCallback netCb;
+    private volatile boolean netOnline;
+    private final Runnable netSwitchRun = new Runnable() { public void run() { syncMapProvider(); } };
+
+    private final HybridRouteManager.Listener hybridRouteCb = new HybridRouteManager.Listener() {
+        public void onGoogleRouteReady(HybridRouteManager.RouteResult route) {
+            if (activeMapHost != null) activeMapHost.setRoute(route);
+        }
+        public void onFallbackToOsm(String reason) {
+            if (activeMapHost != null && Nav.active != null) {
+                activeMapHost.setRoute(HybridRouteManager.fromNavRoute(Nav.active));
+            }
+        }
+    };
+
+    private void initNetworkMonitor() {
+        if (SDK < 21) return;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            netOnline = ni != null && ni.isConnected();
+            netCb = new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(android.net.Network network) {
+                    netOnline = true;
+                    h.removeCallbacks(netSwitchRun);
+                    h.postDelayed(netSwitchRun, 3000L);   // histeresis 3 s de red estable
+                }
+                @Override public void onLost(android.net.Network network) {
+                    netOnline = false;
+                    h.removeCallbacks(netSwitchRun);
+                    h.postDelayed(netSwitchRun, 3000L);   // evita cambiar por microcortes de 2 s
+                }
+            };
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netCb);
+        } catch (Throwable ignored) { }
+    }
+
+    private void syncMapProvider() {
+        if (googleMapSlot == null || osmMapHost == null) return;
+        String mode = prefs.getString("map_provider", "auto");
+        boolean wantGoogle = ("google".equals(mode) || ("auto".equals(mode) && netOnline))
+            && GoogleMapHost.isAvailable(this);
+
+        if (wantGoogle) {
+            try {
+                if (googleMapHost == null) {
+                    googleMapHost = new GoogleMapHost(this);
+                    googleMapHost.onCreate(null);
+                    googleMapHost.onStart();
+                    if (resumed) googleMapHost.onResume();
+                }
+                View gv = googleMapHost.getView();
+                if (gv.getParent() != googleMapSlot) {
+                    if (gv.getParent() instanceof ViewGroup) ((ViewGroup) gv.getParent()).removeView(gv);
+                    googleMapSlot.addView(gv, new FrameLayout.LayoutParams(-1, -1));
+                }
+                int leftPad = (!vertical && !crRight() && !crHid) ? Math.round((crPX0 + crPW) * s) : Math.round((crRailX + crRailW + 12) * s);
+                int rightPad = (!vertical && crRight() && !crHid) ? Math.round((crPW + 24) * s) : Math.round(16 * s);
+                int topPad = Math.round(56 * s);
+                int botPad = Math.round((crStripH + 24) * s);
+                googleMapHost.setPadding(leftPad, topPad, rightPad, botPad);
+                googleMapSlot.setVisibility(View.VISIBLE);
+                activeMapHost = googleMapHost;
+                if (!Double.isNaN(wLat) && !Double.isNaN(wLon)) {
+                    googleMapHost.updateLocation(wLat, wLon, stableBr, lastOk ? lastKmh : 0f);
+                }
+                HybridRouteManager.RouteResult rr = hybridRoutes.getActiveRoute();
+                if (rr == null && Nav.active != null) rr = HybridRouteManager.fromNavRoute(Nav.active);
+                if (rr != null) googleMapHost.setRoute(rr);
+                return;
+            } catch (Throwable ignored) {
+                // Fallback seguro a OSM si Play Services falla al instanciar MapView
+            }
+        }
+        googleMapSlot.setVisibility(View.GONE);
+        activeMapHost = osmMapHost;
+    }
+
+    private void releaseHybridMap() {
+        h.removeCallbacks(netSwitchRun);
+        if (SDK >= 21 && netCb != null) {
+            try {
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(netCb);
+            } catch (Throwable ignored) { }
+            netCb = null;
+        }
+        hybridRoutes.shutdown();
+        if (googleMapHost != null) {
+            googleMapHost.onDestroy();
+            googleMapHost = null;
+        }
+        googleMapSlot = null;
+        activeMapHost = null;
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        if (googleMapHost != null) googleMapHost.onLowMemory();
+    }
+
+    private void updateEdgeAlertCam(SpeedCameraMonitor.CameraAlert a) {
+        if (root == null) return;
+        if (edgeAlert == null) {
+            edgeAlert = new SpeedCams.EdgeAlertView(this);
+            root.addView(edgeAlert, new FrameLayout.LayoutParams(-1, -1));
+        } else if (edgeAlert.getParent() != root) {
+            if (edgeAlert.getParent() instanceof ViewGroup) ((ViewGroup) edgeAlert.getParent()).removeView(edgeAlert);
+            root.addView(edgeAlert, new FrameLayout.LayoutParams(-1, -1));
+        }
+        boolean pulseOn = prefs.getBoolean("cr_pulse_on", true);
+        edgeAlert.update(a, pulseOn);
+        if (a != null && a.level != SpeedCameraMonitor.ALERT_NONE) edgeAlert.bringToFront();
+    }
 
     private void updateEdgeAlert(SpeedCams.Alert a) {
         if (root == null) return;
@@ -7351,12 +7499,14 @@ public class Main extends Activity {
         winStarted = true;
         winSoon(350);
         if (hlWin != null) { hlWin.onStart(); hlSoon(350, false); }
+        if (googleMapHost != null) googleMapHost.onStart();
     }
 
     @Override protected void onStop() {
         super.onStop();
         winStarted = false;
         if (hlWin != null) hlWin.onStop();
+        if (googleMapHost != null) googleMapHost.onStop();
         winSure = false;   // por fuera de StradaOS la pueden cerrar (Recientes) o abrir otra vez
         if (winHeld) { winHeld = false; pauseAll(); }
         if (!winShown) return;
@@ -8355,7 +8505,11 @@ public class Main extends Activity {
             g.setContentDescription(I18n.t(nm[i]));
             g.setOnClickListener(new View.OnClickListener() { public void onClick(View x) {
                 if (liveMap == null) return;
-                if (k == 2) liveMap.autoZoom(); else liveMap.zoomBy(k == 0 ? 1 : -1);
+                if (activeMapHost != null && activeMapHost.isGoogle()) {
+                    if (k == 2) activeMapHost.recenter(); else activeMapHost.zoomBy(k == 0 ? 1 : -1);
+                } else {
+                    if (k == 2) liveMap.autoZoom(); else liveMap.zoomBy(k == 0 ? 1 : -1);
+                }
             }});
             place(box, g, 0, i * (b + 10), b, b);
         }
@@ -15078,6 +15232,9 @@ public class Main extends Activity {
     private void activateChosenRoute(final Nav.Route r) {
         Nav.activate(this, r);
         Nav.announceStart(this, r);
+        if (activeMapHost != null && activeMapHost.isGoogle() && !Double.isNaN(wLat) && !Double.isNaN(wLon)) {
+            hybridRoutes.requestRoute(true, wLat, wLon, r.destLat, r.destLon, hybridRouteCb);
+        }
         LiveMapView.headingUp = true;
         updateNavHud();
         // si se estaba explorando el mapa o tenía zoom a mano (p. ej. alejado para el toque largo), la guía arranca
@@ -15203,6 +15360,8 @@ public class Main extends Activity {
 
     private void stopInternalNav() {
         Nav.stop(this);
+        hybridRoutes.clear();
+        if (activeMapHost != null) activeMapHost.clearRoute();
         LiveMapView.headingUp = prefs.getBoolean("map_heading", false);
         updateNavHud();
         if (liveMap != null) liveMap.invalidate();
@@ -20656,7 +20815,21 @@ public class Main extends Activity {
         row(c, "Registro de fallos", "Cierres inesperados o bloqueos de Free Launcher en esta pantalla", Guard.read(this) == null ? "Sin fallos" : "Ver",
             new Runnable() { public void run() { showGuardLog(); } });
 
-        LinearLayout fc = section(body, "Mensajes, Fotomultas y Telemetría");
+        LinearLayout fc = section(body, "Mapa Híbrido, Mensajes, Fotomultas y Telemetría");
+        String mp = prefs.getString("map_provider", "auto");
+        int mpIdx = "google".equals(mp) ? 1 : "osm".equals(mp) ? 2 : 0;
+        segmented(fc, "Proveedor de mapa (Cristal)",
+            GoogleMapHost.isAvailable(this) ? "Google Maps SDK con tráfico en vivo o OSM offline" : "Google Play Services no disponible: usando OSM offline",
+            new String[]{"Auto", "Google", "OSM"}, mpIdx, new IntCb() { public void on(int i) {
+                prefs.edit().putString("map_provider", i == 1 ? "google" : i == 2 ? "osm" : "auto").apply();
+                syncMapProvider();
+                showSettings(settingsCat);
+            }});
+        toggle(fc, "Aviso sonoro en fotomulta (exceso de velocidad)", "Pitido breve si superas el límite + 3 km/h dentro de 450 m",
+            prefs.getBoolean("fc_sound", true), new IntCb() { public void on(int i) {
+                prefs.edit().putBoolean("fc_sound", i == 1).apply();
+                showSettings(settingsCat);
+            }});
         toggle(fc, "Leer mensajes automáticamente (WhatsApp)", "Lee en voz alta los mensajes entrantes en el banner flotante",
             prefs.getBoolean("msg_autoread", false), new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean("msg_autoread", i == 1).apply();

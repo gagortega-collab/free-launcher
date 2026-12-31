@@ -308,6 +308,16 @@ final class SpeedCams {
             return false;
         }
 
+        void update(SpeedCameraMonitor.CameraAlert a, boolean pulseEnabled) {
+            if (a == null || a.level == SpeedCameraMonitor.ALERT_NONE) {
+                update((Alert) null, pulseEnabled);
+                return;
+            }
+            Cam tmp = new Cam(a.id != null ? a.id : "", "", a.label != null ? a.label : "Fotomulta", 0, 0, a.maxSpeedKmh, -1);
+            int lvl = (a.level == SpeedCameraMonitor.ALERT_RED) ? RED : YELLOW;
+            update(new Alert(lvl, tmp, a.distM, a.aheadM), pulseEnabled);
+        }
+
         void update(Alert a, boolean pulseEnabled) {
             int nl = a == null ? NONE : a.level;
             if (nl == NONE) {

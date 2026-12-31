@@ -1,6 +1,6 @@
 {
-  "version": "2.58.3",
-  "notes": "# Free Launcher 2.58.3\n\n- Notificaciones de mensajes estilo Android Auto (WhatsApp, WhatsApp Business, Telegram y SMS): banner flotante Liquid Glass grande para moto/carro, lectura por voz (TTS) y respuestas rapidas nativas via RemoteInput sin abrir WhatsApp.\n- Nueva pestana Mensajes en el panel Cristal (reemplaza Clima; la temperatura sigue en la pildora superior) con historial scrollable persistente y boton de prueba en Ajustes.\n- Pestana OBD oculta automaticamente cuando no hay adaptador conectado.\n- Panel de borde superior a inferior con tipografia ampliada en modo moto (Lenovo Z5 / manubrio).\n- Correccion del instalador OTA en Android 8/9+ (ApkProvider ahora responde DISPLAY_NAME y SIZE + ACTION_INSTALL_PACKAGE).\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.3",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.3/free-launcher-2.58.3.apk"
+  "version": "2.58.4",
+  "notes": "# Free Launcher 2.58.4\n\n- Mapa hibrido en tema Cristal: Google Maps SDK con trafico en vivo y estilo oscuro azul noche (#0B1320) cuando hay internet, con conmutacion automatica (histeresis 3 s) y fallback transparente a OSM offline.\n- Selector de proveedor en Ajustes (Auto / Google / OSM) y verificacion segura de Google Play Services.\n- Motor de rutas hibrido con Google Routes API v2 (TRAFFIC_AWARE + polilinea coloreada por trafico + proteccion anti-cuota >45 m y >=20 s) y fallback inmediato a OSM offline.\n- Modulo desacoplado de fotomultas (SpeedCameraMonitor) sobre ambos mapas con arrays primitivos, filtro de rumbo >45 deg, pool GPU de maximo 5 marcadores en 1000 m y alerta combinada (<=450 m ambar; >limite+3 km/h o <=50 m rojo pulsante + pitido opcional hasta +10 m).\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.4",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.4/free-launcher-2.58.4.apk"
 }

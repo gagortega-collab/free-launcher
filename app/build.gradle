@@ -11,6 +11,14 @@ def ksPath = System.getenv('STRADAOS_KEYSTORE')
 // Play pide targetSdk 36 y la librería de cobro de Google (minSdk 23); las pantallas Android 4.x siguen con la versión de GitHub.
 def play = project.hasProperty('play')
 
+// Lee MAPS_API_KEY desde local.properties (nunca hardcodear ni subir al repositorio)
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+def mapsApiKey = (localProps.getProperty('MAPS_API_KEY') ?: '').trim()
+
 // 2.51: llave de la prueba de temas con anuncio. Sale de la contraseña de la llave de publicación con HMAC (la misma
 // cuenta que hace worker.yml para el servicio de Cloudflare), así no se escribe en ningún archivo del repositorio.
 // Sin la contraseña (F-Droid, una compilación local o la regresión) queda vacía y la app no ofrece la prueba.
@@ -33,13 +41,18 @@ android {
 
     defaultConfig {
         applicationId 'com.stradaos.launcher'
-        // Android 4.1+: el objetivo del proyecto es revivir pantallas de carro antiguas.
-        minSdk play ? 23 : 16
+        // Android 5.0+ (requerido por Google Maps SDK play-services-maps; Mazda 3 = Android 15, Lenovo Z5 = Android 8.1/9)
+        minSdk play ? 23 : 21
         // 28 a propósito: mantiene el comportamiento probado en pantallas viejas y nuevas (Play exige 36).
         targetSdk play ? 36 : 28
-        versionCode 101
-        versionName '2.58.3'
-        manifestPlaceholders = [appLabel: 'Free Launcher']
+        versionCode 102
+        versionName '2.58.4'
+        buildConfigField "String", "MAPS_API_KEY", "\"${mapsApiKey}\""
+        manifestPlaceholders = [appLabel: 'Free Launcher', MAPS_API_KEY: mapsApiKey]
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     signingConfigs {
@@ -65,7 +78,7 @@ android {
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-prueba'
-            manifestPlaceholders = [appLabel: play ? 'Free Launcher Play Prueba' : 'Free Launcher Prueba']
+            manifestPlaceholders = [appLabel: play ? 'Free Launcher Play Prueba' : 'Free Launcher Prueba', MAPS_API_KEY: mapsApiKey]
             if (ksPath) signingConfig signingConfigs.release
         }
     }
@@ -145,5 +158,6 @@ dependencies {
         // la librería trae kotlin-stdlib 1.8 y, por otra dependencia, kotlin-stdlib-jdk8 1.6 (clases repetidas): se alinean
         implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
     }
+    implementation 'com.google.android.gms:play-services-maps:19.0.0'
     implementation files(layout.buildDirectory.file('intermediates/hiddenapi/stradaos-legacy-rc.jar')).builtBy(legacyJar)
 }
