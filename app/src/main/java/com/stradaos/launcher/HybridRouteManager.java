@@ -85,7 +85,11 @@ final class HybridRouteManager {
     private volatile RouteResult activeRoute;
     private double destLat = Double.NaN, destLng = Double.NaN;
     private long lastApiCallMs;
-    private boolean inflight;
+    private volatile boolean inflight;
+
+    void init(android.content.Context c) {
+        googleClient.init(c);
+    }
 
     RouteResult getActiveRoute() { return activeRoute; }
 

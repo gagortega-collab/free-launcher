@@ -87,9 +87,13 @@ final class SpeedCameraMonitor {
     private int count;
 
     private final float[] distBuf = new float[2];
+    private final android.os.Handler beepHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile CameraAlert lastAlert;
     private String trackedId;
     private String lastBeepId;
     private long lastBeepMs;
+
+    CameraAlert lastAlert() { return lastAlert; }
 
     void init(Context c) {
         SpeedCams.ensureLoaded(c);
@@ -217,6 +221,7 @@ final class SpeedCameraMonitor {
             alert = new CameraAlert(ALERT_NONE, null, "", 0, -1, 0, false);
         }
 
+        lastAlert = alert;
         if (cb != null) cb.onCameraAlert(alert, nearby);
     }
 
@@ -226,8 +231,13 @@ final class SpeedCameraMonitor {
         lastBeepId = camId;
         lastBeepMs = now;
         try {
-            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85);
+            final ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85);
             tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 220);
+            beepHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    try { tg.release(); } catch (Throwable ignored) { }
+                }
+            }, 350L);
         } catch (Throwable ignored) { }
     }
 

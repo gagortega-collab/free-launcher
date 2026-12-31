@@ -1,6 +1,6 @@
 {
-  "version": "2.58.8",
-  "notes": "# Free Launcher 2.58.8\n\n- Correccion de lectura del Token GitHub y preferencias de fotomultas (SessionLog y SpeedCams ahora leen SharedPreferences \"launcher\").\n- Subida prioritaria y automatica de fallos.txt (errores y crashes de Guard) a logs/<dispositivo>/fallos.txt en el repo privado de logs.\n- Mensajes de error HTTP detallados si falla la sincronizacion con GitHub.\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.8",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.8/free-launcher-2.58.8.apk"
+  "version": "2.58.9",
+  "notes": "# Free Launcher 2.58.9\n\n- Nuevo tema exclusivo para motocicleta: Moto GP (Edicion TFT, Suzuki Gixxer 250 / Lenovo Z5 18.7:9):\n  - Tacometro curvo-conico 2D de alto rendimiento (cero asignaciones en onDraw, 3 bandas metalicas, Shift-Light, Ignition Sweep, anti-colision exacta y pulso de limite).\n  - Conmutador TFT <-> Mario SMB3 real (umbrales 30/55/85/130) y Mapa Hibrido colapsable 55/45 con busqueda Ir a..., trafico Google Maps y fallback OSM.\n  - Modo Auto/Noche/Dia solar, respeto de notch Lenovo Z5, fotomultas prioritarias, banner WhatsApp, accesos compactos a Apps/Ajustes y Menu OBD con Mini-HUD persistente y bloqueo >5 km/h.\n- Correcciones de auditoria:\n  - Corregido cuadrado blanco en Mario detenido (nube Poof SMB3 pixel-art + pausa limpia del bucle).\n  - Google Routes API ahora envia X-Android-Package y X-Android-Cert (SHA-1) para funcionar con API Key restringida.\n  - Backup excluye log_gh_token y caches JSON; ToneGenerator libera pistas de audio; GoogleMapHost pausa al salir de Cristal; subida automatica de logs al reconectar red.\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.9",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.9/free-launcher-2.58.9.apk"
 }

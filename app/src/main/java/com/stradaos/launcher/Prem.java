@@ -10,10 +10,10 @@ import android.graphics.Canvas;
 final class Prem {
     private Prem() { }
 
-    static final String[] IDS = {Aurora.ID, Cobalto.ID, Arco.ID, Faro.ID, Carbono.ID, Cards.ID, Cockpit.ID, Mirage.ID, Cristal.ID, Halo.ID};
+    static final String[] IDS = {Aurora.ID, Cobalto.ID, Arco.ID, Faro.ID, Carbono.ID, Cards.ID, Cockpit.ID, Mirage.ID, Cristal.ID, MotoGp.ID, Halo.ID};
     static String style = Aurora.ID;
 
-    static boolean known(String id) { return Aurora.ID.equals(id) || Cobalto.ID.equals(id) || Faro.ID.equals(id) || Carbono.ID.equals(id) || Cards.ID.equals(id) || Cockpit.ID.equals(id) || Mirage.ID.equals(id) || Cristal.ID.equals(id) || Halo.ID.equals(id) || Arco.ID.equals(id); }
+    static boolean known(String id) { return Aurora.ID.equals(id) || Cobalto.ID.equals(id) || Faro.ID.equals(id) || Carbono.ID.equals(id) || Cards.ID.equals(id) || Cockpit.ID.equals(id) || Mirage.ID.equals(id) || Cristal.ID.equals(id) || MotoGp.ID.equals(id) || Halo.ID.equals(id) || Arco.ID.equals(id); }
 
     /** Todos los temas están desbloqueados para uso personal. */
     static boolean free(String id) { return known(id); }
@@ -37,6 +37,8 @@ final class Prem {
     static boolean mirage() { return Mirage.ID.equals(style); }
     /** Cristal (2.53): el mapa a pantalla completa con vidrio líquido encima; también arma todo con sus piezas. */
     static boolean cristal() { return Cristal.ID.equals(style); }
+    /** Moto GP (Edición TFT): tablero dedicado de motocicleta para guantes con tacómetro curvo-cónico, Mario SMB3 y mapa colapsable. */
+    static boolean motoGp() { return MotoGp.ID.equals(style); }
     /** Halo (2.57): fondo de degradado, velocímetro de aro y dos apps a la vez; también arma todo con sus piezas. */
     static boolean halo() { return Halo.ID.equals(style); }
     /** Faro, Carbono, Premium Cards y Sport Cockpit comparten el mapa limpio y las piezas de las tarjetas. */
@@ -44,8 +46,10 @@ final class Prem {
     /** Solo Aurora tiene «Solo mapa» (Cobalto y Faro son fijos). */
     static boolean mapOnlyOk() { return Aurora.ID.equals(style); }
 
-    static String name(String id) { return Halo.ID.equals(id) ? "Halo" : Arco.ID.equals(id) ? "Arco" : Cobalto.ID.equals(id) ? "Cobalto" : Faro.ID.equals(id) ? "Faro" : Carbono.ID.equals(id) ? "Carbono" : Cards.ID.equals(id) ? "Premium Cards" : Cockpit.ID.equals(id) ? "Sport Cockpit" : Mirage.ID.equals(id) ? "Mirage Glass" : Cristal.ID.equals(id) ? "Cristal" : "Aurora"; }
+    static String name(String id) { return MotoGp.ID.equals(id) ? "Moto GP" : Halo.ID.equals(id) ? "Halo" : Arco.ID.equals(id) ? "Arco" : Cobalto.ID.equals(id) ? "Cobalto" : Faro.ID.equals(id) ? "Faro" : Carbono.ID.equals(id) ? "Carbono" : Cards.ID.equals(id) ? "Premium Cards" : Cockpit.ID.equals(id) ? "Sport Cockpit" : Mirage.ID.equals(id) ? "Mirage Glass" : Cristal.ID.equals(id) ? "Cristal" : "Aurora"; }
     static String desc(String id) {
+        if (MotoGp.ID.equals(id))
+            return "Tablero dedicado para motocicleta (Edición TFT): tacómetro curvo-cónico 2D de alto contraste Día Solar / Noche, velocidad grande con anti-colisión, marcha, límite con pulso, modo Mario SMB3, mapa híbrido colapsable (Google Maps con tráfico + OSM offline), fotomultas, WhatsApp, telemetría OBD2 (Combustible virtual, Aceite SOCS, Batería) y botones grandes para usar con guantes.";
         if (Halo.ID.equals(id))
             return "Dos apps a la vez, cada una en su tarjeta: desde la barra eliges cuál va en cada lado, las muestras, las escondes, las cambias de lado o las pones una sobre otra. En una tarjeta también puedes poner el mapa de StradaOS o los videos de tu memoria. Sin tarjetas queda un tablero limpio: el velocímetro de aro iluminado con tu color, la hora en puntos, los datos de tu viaje o del motor, tus mantenimientos y la música, sobre un degradado que cambia de día, de tarde y de noche. Las apps en tarjetas necesitan Android 9 o más nuevo con ventanas libres; en las demás pantallas, las tarjetas muestran el mapa y los videos de StradaOS.";
         if (Arco.ID.equals(id))
@@ -67,7 +71,7 @@ final class Prem {
             : "Fondo con un arco de color difuminado y granulado, tarjetas translúcidas, la hora en grande con música, vehículo y clima arriba, el mapa a lo ancho y una barra tipo píldora. El botón «Solo mapa» agranda el mapa.";
     }
 
-    static int base(boolean l) { return halo() ? Halo.base(l) : cristal() ? Cristal.base(l) : mirage() ? Mirage.base(l) : faroFam() ? Faro.base(l) : cob() ? Cobalto.base(l) : Aurora.base(l); }
+    static int base(boolean l) { return motoGp() ? MotoGp.base(l) : halo() ? Halo.base(l) : cristal() ? Cristal.base(l) : mirage() ? Mirage.base(l) : faroFam() ? Faro.base(l) : cob() ? Cobalto.base(l) : Aurora.base(l); }
     static int glass(boolean l) { return faroFam() ? Faro.glass(l) : cob() ? Cobalto.glassTop(l) : Aurora.glass(l); }
     static int glassEdge(boolean l) { return faroFam() ? Faro.glassEdge(l) : cob() ? Cobalto.glassEdge(l) : Aurora.glassEdge(l); }
     static int pill(boolean l) { return faroFam() ? Faro.pill(l) : cob() ? Cobalto.pill(l) : Aurora.pill(l); }
@@ -90,11 +94,11 @@ final class Prem {
             cacheKey = mk;
             return mb;
         }
-        if (cristal()) {   // el mapa lo tapa todo: un color liso basta
+        if (cristal() || motoGp()) {   // fondo plano sin grano ni blur
             String ck = style + ":" + light;
             if (cache != null && !cache.isRecycled() && ck.equals(cacheKey)) return cache;
             cache = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
-            cache.eraseColor(Cristal.base(light));
+            cache.eraseColor(motoGp() ? MotoGp.base(light) : Cristal.base(light));
             cacheKey = ck;
             return cache;
         }

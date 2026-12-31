@@ -1,5 +1,11 @@
 package com.stradaos.launcher;
 
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Build;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -8,6 +14,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -34,6 +41,39 @@ final class GoogleRoutesClient {
     }
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private volatile String androidPkg;
+    private volatile String androidCertSha1;
+
+    @SuppressWarnings("deprecation")
+    void init(Context c) {
+        if (c == null) return;
+        try {
+            androidPkg = c.getPackageName();
+            PackageManager pm = c.getPackageManager();
+            Signature sig = null;
+            if (Build.VERSION.SDK_INT >= 28) {
+                PackageInfo pi = pm.getPackageInfo(androidPkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                if (pi.signingInfo != null) {
+                    Signature[] arr = pi.signingInfo.getApkContentsSigners();
+                    if (arr != null && arr.length > 0) sig = arr[0];
+                }
+            }
+            if (sig == null) {
+                PackageInfo pi = pm.getPackageInfo(androidPkg, PackageManager.GET_SIGNATURES);
+                if (pi.signatures != null && pi.signatures.length > 0) sig = pi.signatures[0];
+            }
+            if (sig != null) {
+                byte[] dig = MessageDigest.getInstance("SHA-1").digest(sig.toByteArray());
+                StringBuilder sb = new StringBuilder(40);
+                for (byte b : dig) {
+                    int v = b & 0xFF;
+                    if (v < 16) sb.append('0');
+                    sb.append(Integer.toHexString(v).toUpperCase(java.util.Locale.US));
+                }
+                androidCertSha1 = sb.toString();
+            }
+        } catch (Throwable ignored) { }
+    }
 
     void computeRoute(final double origLat, final double origLng,
                       final double destLat, final double destLng,
@@ -66,6 +106,12 @@ final class GoogleRoutesClient {
                     con.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                     con.setRequestProperty("X-Goog-Api-Key", apiKey);
                     con.setRequestProperty("X-Goog-FieldMask", FIELD_MASK);
+                    if (androidPkg != null && androidPkg.length() > 0) {
+                        con.setRequestProperty("X-Android-Package", androidPkg);
+                    }
+                    if (androidCertSha1 != null && androidCertSha1.length() == 40) {
+                        con.setRequestProperty("X-Android-Cert", androidCertSha1);
+                    }
 
                     byte[] payload = body.toString().getBytes("UTF-8");
                     OutputStream os = con.getOutputStream();
@@ -74,6 +120,7 @@ final class GoogleRoutesClient {
 
                     int code = con.getResponseCode();
                     if (code != 200) {
+                        Guard.note("GoogleRoutesClient HTTP " + code);
                         if (cb != null) cb.onFailure("HTTP " + code);
                         return;
                     }

@@ -335,16 +335,27 @@ final class MarioSpeedometerView extends View {
         }
         baseFb.recycle();
 
-        // Nube Poof 24x24 -> 96x96 en 3 frames
-        int[] radii = {5, 9, 6};
+        // Nube Poof SMB3 pixel-art 16x16 -> 64x64 en 3 frames (forma de nube esponjosa, sin cuadrado blanco)
+        String[][] poofFrames = {
+            {
+                "................","................","......1111......",".....122221.....",
+                "....12333321....","...1233333321...","...1233333321...","...1233333321...",
+                "....12233221....",".....122221.....","......1111......","................",
+                "................","................","................","................"
+            },
+            {
+                ".....1111.......","....12332111....","..11233332221...",".1233333333321..",".12333333333321.",
+                ".12333333333321.","1233333333333321","1233333333333321",".12233333333221.",".12333333333321.",
+                "..123333333321..","...1223333221...","....11222211....","......1111......","................","................"
+            },
+            {
+                "....11....11....","...1221..1221...","..123321123321..","...1221..1221...","....11....11....",
+                "..11........11..",".1221......1221.",".12321....12321.","..11........11..","....11....11....",
+                "...1221..1221...","..123321123321..","...1221..1221...","....11....11....","................","................"
+            }
+        };
         for (int i = 0; i < 3; i++) {
-            Bitmap pf = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
-            Canvas pc = new Canvas(pf); Paint pp = new Paint();
-            int r = radii[i];
-            pp.setColor(0xFF000000); pc.drawRect(12 - r, 12 - r, 12 + r, 12 + r, pp);
-            pp.setColor(0xFFFFFFFF); pc.drawRect(13 - r, 13 - r, 11 + r, 11 + r, pp);
-            poofBmp[i] = Bitmap.createScaledBitmap(pf, 96, 96, false);
-            pf.recycle();
+            poofBmp[i] = matrixToScaledBmp(poofFrames[i], 0xFF3A3A3A, 0xFFDCDCDC, 0xFFFFFFFF);
         }
 
         // Chispa estrella 4x4 -> 16x16
@@ -403,8 +414,8 @@ final class MarioSpeedometerView extends View {
             lastTickMs = now;
             long delay = step(dt);
             invalidate();
-            if (isStatue && targetSpeedKmh < 0.5f && seqPhase == SEQ_NONE) {
-                running = false; // Detiene redibujado en semaforo largo
+            if (isStatue && targetSpeedKmh < 0.5f && seqPhase == SEQ_NONE && poofTimer <= 0f) {
+                running = false; // Detiene redibujado en semaforo largo (solo tras terminar la nube Poof)
                 return;
             }
             handler.postDelayed(this, delay);

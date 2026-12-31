@@ -85,6 +85,11 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
         this.mapView = new MapView(c);
         this.mapView.setFocusable(false);
         this.mapView.setFocusableInTouchMode(false);
+        this.mapView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if ((r - l) != (or - ol) || (b - t) != (ob - ot)) applySafePadding();
+            }
+        });
         this.container.addView(mapView, new FrameLayout.LayoutParams(-1, -1));
     }
 
