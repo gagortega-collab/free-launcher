@@ -79,6 +79,8 @@ final class MotoClusterView extends View {
     private int speedLimit = 50;
     private float limitScale = 1.0f;
     private int shiftLightRpm = 9200;
+    private float displayShiftRpm = 9200f;
+    private boolean warmingUp;
     private float targetMapMix;
     private float mapMix;
     private boolean dayMode;
@@ -129,6 +131,10 @@ final class MotoClusterView extends View {
     }
 
     void setTelemetry(float spdKmh, float rpmVal, boolean estimated, String gearStr, int limitKmh, int shiftRpm) {
+        setTelemetry(spdKmh, rpmVal, estimated, gearStr, limitKmh, shiftRpm, false);
+    }
+
+    void setTelemetry(float spdKmh, float rpmVal, boolean estimated, String gearStr, int limitKmh, int shiftRpm, boolean isWarmingUp) {
         targetSpeed = spdKmh < 0f ? 0f : (spdKmh > 300f ? 300f : spdKmh);
         if (!sweepActive && !sweepPending) {
             targetRpm = rpmVal < 0f ? 0f : (rpmVal > 10500f ? 10500f : rpmVal);
@@ -141,7 +147,8 @@ final class MotoClusterView extends View {
         }
         gear = ng;
         speedLimit = limitKmh > 0 ? Math.min(200, limitKmh) : 50;
-        shiftLightRpm = shiftRpm >= 7000 ? shiftRpm : 9200;
+        shiftLightRpm = shiftRpm >= 5500 ? shiftRpm : 9200;
+        warmingUp = isWarmingUp;
         ensureAnimating();
     }
 
@@ -263,6 +270,14 @@ final class MotoClusterView extends View {
 
             if (gearPop > 0f) gearPop = Math.max(0f, gearPop - dt * 3.5f);
 
+            // Transicion suave de la zona roja dinamica en frio (Warm-up Shift-Light)
+            float shiftDiff = shiftLightRpm - displayShiftRpm;
+            if (Math.abs(shiftDiff) >= 15f) {
+                displayShiftRpm += shiftDiff * (1f - (float) Math.exp(-5.0f * dt));
+            } else {
+                displayShiftRpm = shiftLightRpm;
+            }
+
             boolean overLimit = displaySpeed > speedLimit;
             float targetLim = overLimit ? (1.25f + (float) Math.sin(now * 0.011) * 0.05f) : 1.0f;
             limitScale += (targetLim - limitScale) * (1f - (float) Math.exp(-12.0f * dt));
@@ -276,6 +291,7 @@ final class MotoClusterView extends View {
                 || Math.abs(targetMapMix - mapMix) > 0.002f
                 || Math.abs(targetRpm - displayRpm) >= 3f
                 || Math.abs(targetSpeed - displaySpeed) >= 0.05f
+                || Math.abs(shiftLightRpm - displayShiftRpm) >= 15f
                 || Math.abs(limitScale - targetLim) >= 0.003f;
 
             if (needsMore) {
@@ -433,6 +449,14 @@ final class MotoClusterView extends View {
         fillRibbonSpan(canvas, 8f, 9f, 6, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFFDE3A7 : 0xFF6E4909);
         fillRibbonSpan(canvas, 9f, 10f, 6, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFFBC4CC : 0xFF6E111B);
 
+        // 2b) Zona roja dinamica de calentamiento en frio (Warm-up Shift-Light)
+        float warmU = displayShiftRpm / 1000f;
+        if (warmU < 8.95f) {
+            float wStart = Math.max(5.5f, warmU);
+            fillRibbonSpan(canvas, wStart, 9f, 10, 0.5f, rOutAdd, 0.5f, rInAdd, 0xFFF59E0B);
+            fillRibbonSpan(canvas, wStart, 9f, 10, 0.5f, 0f, -0.5f, 0f, isDay ? 0xFFFDE68A : 0xFF5A3B08);
+        }
+
         // 3) Llenado activo continuo en 3 bandas planas 2D
         if (rpmK > 0.02f) {
             float mainEnd = Math.min(rpmK, 8f);
@@ -477,6 +501,18 @@ final class MotoClusterView extends View {
                 sX - sSx * innerReach, sY - sSy * innerReach, pStroke);
         }
 
+        // Marca dinamica del limite de calentamiento en frio
+        if (warmU < 8.95f) {
+            sampleLut(warmU);
+            pStroke.setColor(0xFFFFB020);
+            pStroke.setStrokeWidth(2.8f);
+            float outerReach = sW * 0.5f + gRailGap + gRailThick + 3f;
+            float innerReach = sW * 0.5f + 2f;
+            canvas.drawLine(
+                sX + sSx * outerReach, sY + sSy * outerReach,
+                sX - sSx * innerReach, sY - sSy * innerReach, pStroke);
+        }
+
         // 5) Numeros 0..10 y etiqueta RPM x1000 (+ EST. en modo SOLO GPS)
         float numFontSize = Math.max(11f, Math.min(16f, H * 0.068f));
         pScale.setTextSize(numFontSize);
@@ -505,6 +541,10 @@ final class MotoClusterView extends View {
         pSmall.setColor(dim);
         canvas.drawText("RPM", sX + 11f, sY + smallSz * 0.35f, pSmall);
         canvas.drawText(rpmEstimated ? "x1000 EST." : "x1000", sX + 11f, sY + smallSz * 1.45f, pSmall);
+        if (warmingUp || warmU < 8.95f) {
+            pSmall.setColor(isDay ? 0xFFD48200 : 0xFFFFB020);
+            canvas.drawText("WARM", sX + 11f, sY + smallSz * 2.55f, pSmall);
+        }
 
         // 6) ZONA INTERIOR: Limite + Velocidad + Marcha (Anti-colision exacta)
         sampleLut(4.5f);

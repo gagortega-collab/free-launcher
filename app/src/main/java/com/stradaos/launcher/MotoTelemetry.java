@@ -50,6 +50,14 @@ final class MotoTelemetry {
     volatile float serviceKm = SERVICE_INTERVAL_KM;
     volatile int shiftLightRpm = 9200;
     volatile long engineSec = 0L;
+    volatile float movingSec = 0f;
+    volatile float stoppedSec = 0f;
+
+    // Perfil de conduccion automatico URBANO / CARRETERA (con histeresis)
+    volatile boolean highwayMode;
+    private float highSpdAccSec;
+    private float lowSpdAccSec;
+    private long manualProfileUntilMs;
 
     private final SharedPreferences prefs;
     private long lastTickMs;
@@ -65,6 +73,8 @@ final class MotoTelemetry {
         maxSpeedKmh = Math.max(0, prefs.getInt(PREF_MAX_SPD, 0));
         serviceKm = clamp(prefs.getFloat(PREF_SERVICE, SERVICE_INTERVAL_KM), 0f, SERVICE_INTERVAL_KM);
         shiftLightRpm = prefs.getInt(PREF_SHIFT, 9200);
+        movingSec = Math.max(0f, prefs.getFloat("moto_moving_sec", 0f));
+        stoppedSec = Math.max(0f, prefs.getFloat("moto_stopped_sec", 0f));
         lastTickMs = SystemClock.elapsedRealtime();
         lastPersistMs = lastTickMs;
     }
@@ -149,10 +159,16 @@ final class MotoTelemetry {
             dtcCode = "";
         }
 
-        // Integracion de distancia, consumo virtual (12 L), servicio y tiempo de motor
+        // Integracion de distancia, consumo virtual (12 L), servicio, marcha/parada y perfil automatico
         if (dtSec > 0f) {
             if (spd >= 2f || (live && rpm > 900f)) {
                 engineSec += Math.round(dtSec);
+            }
+            if (spd >= 3f) {
+                movingSec += dtSec;
+            } else if (tripKm > 0.05f || movingSec > 10f) {
+                // Solo cuenta tiempo detenido cuando ya inicio un recorrido real
+                stoppedSec += dtSec;
             }
             if (spd >= 2f) {
                 float dKm = (spd / 3600f) * dtSec;
@@ -167,6 +183,22 @@ final class MotoTelemetry {
                 float litersUsed = (dKm / KM_PER_LITER_BASE) * loadFactor;
                 float pctUsed = (litersUsed / TANK_LITERS) * 100f;
                 fuelPct = clamp(fuelPct - pctUsed, 0f, 100f);
+            }
+
+            // Auto URBANO / CARRETERA con histeresis (respetando override manual por 2 min)
+            if (now >= manualProfileUntilMs) {
+                if (spd >= 68f) {
+                    highSpdAccSec += dtSec;
+                    lowSpdAccSec = 0f;
+                    if (highSpdAccSec >= 6f) highwayMode = true;
+                } else if (spd < 50f) {
+                    lowSpdAccSec += dtSec;
+                    highSpdAccSec = 0f;
+                    if (lowSpdAccSec >= 10f) highwayMode = false;
+                } else {
+                    highSpdAccSec = Math.max(0f, highSpdAccSec - dtSec * 0.5f);
+                    lowSpdAccSec = Math.max(0f, lowSpdAccSec - dtSec * 0.5f);
+                }
             }
         }
 
@@ -183,6 +215,8 @@ final class MotoTelemetry {
             .putInt(PREF_MAX_SPD, maxSpeedKmh)
             .putFloat(PREF_SERVICE, serviceKm)
             .putInt(PREF_SHIFT, shiftLightRpm)
+            .putFloat("moto_moving_sec", movingSec)
+            .putFloat("moto_stopped_sec", stoppedSec)
             .apply();
     }
 
@@ -195,7 +229,40 @@ final class MotoTelemetry {
         tripKm = 0f;
         maxSpeedKmh = 0;
         engineSec = 0L;
+        movingSec = 0f;
+        stoppedSec = 0f;
         persist();
+    }
+
+    /** Zona roja dinamica en frio (BMW TFT Warm-up Shift-Light): 6000 RPM frio -> shiftLightRpm a >= 65 °C. */
+    int effectiveShiftRpm() {
+        if (!obdConnected || Float.isNaN(oilTempC)) return shiftLightRpm;
+        if (oilTempC <= 45f) return Math.min(shiftLightRpm, 6000);
+        if (oilTempC >= 65f) return shiftLightRpm;
+        float t = (oilTempC - 45f) / 20f;
+        return Math.round(6000f + (shiftLightRpm - 6000f) * t);
+    }
+
+    boolean isWarmingUp() {
+        return obdConnected && !Float.isNaN(oilTempC) && oilTempC < 65f;
+    }
+
+    void toggleRideProfile() {
+        highwayMode = !highwayMode;
+        highSpdAccSec = 0f;
+        lowSpdAccSec = 0f;
+        manualProfileUntilMs = SystemClock.elapsedRealtime() + 120_000L;
+    }
+
+    float avgMovingSpeedKmh() {
+        if (movingSec < 5f) return 0f;
+        return tripKm / (movingSec / 3600f);
+    }
+
+    String formatMoveStop() {
+        int m = Math.round(movingSec / 60f);
+        int p = Math.round(stoppedSec / 60f);
+        return m + "m / " + p + "m";
     }
 
     void resetOilService() {

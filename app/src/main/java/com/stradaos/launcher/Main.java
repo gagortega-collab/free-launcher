@@ -331,7 +331,7 @@ public class Main extends Activity {
         camMonitor.init(this);
         hybridRoutes.init(this);
         initNetworkMonitor();
-        SessionLog.startSession(this, crMotoScale(), prefs.getString("theme", "cristal"));
+        SessionLog.startSession(this, crMotoScale(), activeLogTheme());
         SessionLog.syncToGitHub(this, false, null);
         MsgCenter.setListener(new MsgCenter.Listener() {
             public void onNewMessage(MsgCenter.Item item) { showMsgBanner(item); }
@@ -514,6 +514,7 @@ public class Main extends Activity {
     @Override
     protected void onDestroy() {
         if (winSeen != null) winSeen.stop();
+        releaseMotoPhoneListener();
         try { stopGps(); } catch (Throwable ignored) { }   // 2.47.2: onPause ya no lo apaga al instante
         if (Canal.PLAY) Pay.end();
         removeWelcome();
@@ -4335,10 +4336,16 @@ public class Main extends Activity {
      * Sin rumbo o casi quieto se mantiene el último (como siempre: desde 4 km/h).
      */
     static float smoothBearing(float prev, float raw, float kmh) {
-        if (Float.isNaN(raw) || kmh <= 4) return prev;
+        // Quieto o ruido lento de GPS (< 8 km/h): conserva siempre la ultima orientacion real
+        if (Float.isNaN(raw) || kmh < 8f) return prev;
         if (Float.isNaN(prev)) return raw;
         float d = ((raw - prev) % 360 + 540) % 360 - 180, ad = Math.abs(d);
-        if (ad < 1.5f) return prev;
+        if (ad < 2.0f) return prev;
+        // A baja velocidad (8-15 km/h), suavizar siempre para evitar giros bruscos por rebote GPS
+        if (kmh < 15f) {
+            float aSlow = ad > 45f ? 0.18f : 0.30f;
+            return ((prev + d * aSlow) % 360 + 360) % 360;
+        }
         if (ad >= 12f) return raw;
         float a = ad < 4.5f ? 0.15f : 0.35f + 0.65f * (ad - 4.5f) / 7.5f;
         return ((prev + d * a) % 360 + 360) % 360;
@@ -5464,6 +5471,7 @@ public class Main extends Activity {
         faroGauge = null; faroBar = null; faroWxIc = null; faroMaintBox = null; faroPillTv = null; carbMaintBox = null; carbRpm = null;
         if (!Prem.motoGp()) {
             if (motoTel != null) motoTel.applyMotoObdThresholds(false);
+            releaseMotoPhoneListener();
             motoDash = null;
         }
         if (Prem.cristal()) { buildCristal(); setGps(false, 0); return; }
@@ -5535,6 +5543,8 @@ public class Main extends Activity {
                 else if (liveMap != null) liveMap.follow();
             }
             @Override public void onCycleAudioMode() { cycleAudioAlertMode(); }
+            @Override public void onAnswerCall() { answerCallSafe(); }
+            @Override public void onEndCall() { endCallSafe(); }
             @Override public void onMapSlotChanged(boolean visible, FrameLayout slot) {
                 syncMotoMapSlot(visible, slot);
             }
@@ -5543,6 +5553,8 @@ public class Main extends Activity {
 
         board.addView(motoDash, new FrameLayout.LayoutParams(-1, -1));
         motoDash.updateWeatherAndPico(motoCityTemp(), PicoYPlaca.evaluate(this));
+        syncMotoWeatherAlert();
+        ensureMotoPhoneListener();
         String mt = curTitle != null ? (curArtist != null && curArtist.length() > 0 ? curArtist + " - " + curTitle : curTitle)
             : (curArtist != null ? curArtist : "");
         motoDash.updateTrack(mt, playingState);
@@ -5669,6 +5681,74 @@ public class Main extends Activity {
         }
         if (weatherNow != null) return city + " " + Math.round(weatherNow.temp) + "°" + weatherNow.unit;
         return city;
+    }
+
+    private String activeLogTheme() {
+        return premium ? prefs.getString("premium_theme", Aurora.ID) : prefs.getString("theme", "classic");
+    }
+
+    private void syncMotoWeatherAlert() {
+        if (motoDash == null || weatherNow == null) return;
+        float tC = (float) ("F".equalsIgnoreCase(weatherNow.unit) ? ((weatherNow.temp - 32.0) * 5.0 / 9.0) : weatherNow.temp);
+        motoDash.updateWeatherAlert(tC, weatherNow.code);
+    }
+
+    private android.telephony.PhoneStateListener motoPhoneListener;
+
+    private void ensureMotoPhoneListener() {
+        if (motoPhoneListener != null) return;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+            if (tm == null) return;
+            motoPhoneListener = new android.telephony.PhoneStateListener() {
+                @Override public void onCallStateChanged(int state, final String phoneNumber) {
+                    h.post(new Runnable() {
+                        @Override public void run() {
+                            if (motoDash == null) return;
+                            if (state == android.telephony.TelephonyManager.CALL_STATE_RINGING) {
+                                motoDash.showIncomingCall(phoneNumber);
+                            } else {
+                                motoDash.hideIncomingCall();
+                            }
+                        }
+                    });
+                }
+            };
+            tm.listen(motoPhoneListener, android.telephony.PhoneStateListener.LISTEN_CALL_STATE);
+        } catch (Throwable ignored) { }
+    }
+
+    private void releaseMotoPhoneListener() {
+        if (motoPhoneListener == null) return;
+        try {
+            android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+            if (tm != null) tm.listen(motoPhoneListener, android.telephony.PhoneStateListener.LISTEN_NONE);
+        } catch (Throwable ignored) { }
+        motoPhoneListener = null;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void answerCallSafe() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                android.telecom.TelecomManager tm = (android.telecom.TelecomManager) getSystemService(TELECOM_SERVICE);
+                if (tm != null) { tm.acceptRingingCall(); return; }
+            }
+        } catch (Throwable ignored) { }
+        toast("Contesta desde el intercom o teléfono");
+    }
+
+    @SuppressWarnings("deprecation")
+    private void endCallSafe() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                android.telecom.TelecomManager tm = (android.telecom.TelecomManager) getSystemService(TELECOM_SERVICE);
+                if (tm != null && tm.endCall()) return;
+            }
+        } catch (Throwable ignored) { }
+        toast("Permiso de llamadas no concedido");
     }
 
     private void openMotoMessagesDialog() {
@@ -8645,6 +8725,7 @@ public class Main extends Activity {
     private void updatePicoYPlacaUi() {
         if (motoDash != null) {
             motoDash.updateWeatherAndPico(motoCityTemp(), PicoYPlaca.evaluate(this));
+            syncMotoWeatherAlert();
         }
         if (crPpTv == null || crPill == null) return;
         PicoYPlaca.Result r = PicoYPlaca.evaluate(this);
@@ -18460,7 +18541,7 @@ public class Main extends Activity {
     private void refreshWeatherNow() { weatherAt = 0; weatherNow = null; maybeWeather(); }
 
     private void showWeather() {
-        if (motoDash != null) motoDash.updateWeatherAndPico(motoCityTemp(), PicoYPlaca.evaluate(this));
+        if (motoDash != null) { motoDash.updateWeatherAndPico(motoCityTemp(), PicoYPlaca.evaluate(this)); syncMotoWeatherAlert(); }
         showPanelWeather();
         if (ppanel != null) ppanel.refreshCards();
         if (weatherBox == null) return;
@@ -21254,7 +21335,7 @@ public class Main extends Activity {
         toggle(fc, "Guardar logs de uso (.jsonl)", SessionLog.summary(this),
             SessionLog.isEnabled(this), new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean(SessionLog.PREF_ENABLED, i == 1).apply();
-                if (i == 1) SessionLog.startSession(Main.this, crMotoScale(), prefs.getString("theme", "cristal"));
+                if (i == 1) SessionLog.startSession(Main.this, crMotoScale(), activeLogTheme());
                 showSettings(settingsCat);
             }});
         boolean hasTok = prefs.getString(SessionLog.PREF_TOKEN, "").trim().length() > 10;

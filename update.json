@@ -1,6 +1,6 @@
 {
-  "version": "2.58.12",
-  "notes": "# Free Launcher 2.58.12\n\n- Boton rapido de audio en 3 estados (tipo Waze): Voz+Fotomultas / Solo fotomultas / Silencio total en Cristal (4to boton circular) y Moto GP (VOZ/CAM/MUTE).\n- Boton unificado en Acerca de: Actualizar fotomultas y Pico y Placa desde GitHub en un solo toque.\n- Fotomultas sin falsas alertas de zona: sin ruta exige rumbo valido y corredor estrecho (32-60 m, <=22°) eliminando alertas 360°; con ruta solo alerta camaras sobre la polilinea (<=38 m).\n- Busqueda de destinos limitada a Colombia (bbox/countrycodes=co), priorizando la ciudad actual por distancia GPS (costo $0).\n",
-  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.12",
-  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.12/free-launcher-2.58.12.apk"
+  "version": "2.58.13",
+  "notes": "# Free Launcher 2.58.13\n\n- Moto GP: Zona roja dinamica en frio (Warm-up Shift-Light) desde 6000 RPM hasta 65 °C con indicador WARM animado.\n- Moto GP: TRIP 1 ampliado a 6 vistas con transicion animada (km, velocidad media, marcha/parada, consumo, autonomia y horas de motor).\n- Moto GP: Pildoras animadas de alerta climatica (FRIO <= 6 °C / LLUVIA), recordatorio de servicio (<= 300 km) y perfil automatico URBANO / CARRETERA (tocable 2 min).\n- Moto GP: Banner grande de llamada entrante para guantes (CONTESTAR / COLGAR) y ecualizador VoiceWaveView a 60 FPS estilo Google Voice de lado a lado.\n- GPS: Bloqueo de rumbo en parado (< 8 km/h) y suavizado calmado (8-15 km/h) para evitar giros erraticos de la flecha.\n- Logs: SessionLog ahora registra el tema premium activo real (moto_gp / cristal).\n",
+  "url": "https://github.com/gagortega-collab/free-launcher/releases/tag/v2.58.13",
+  "apk": "https://github.com/gagortega-collab/free-launcher/releases/download/v2.58.13/free-launcher-2.58.13.apk"
 }

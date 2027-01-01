@@ -228,11 +228,18 @@ final class GoogleMapHost implements MapHostController, OnMapReadyCallback {
     }
 
     @Override public void updateLocation(double lat, double lon, float bearing, float speedKmh) {
+        boolean first = Double.isNaN(lastLat) || Double.isNaN(lastLon);
+        if (!first && speedKmh < 3f) {
+            // Detenido: ignora micro-deriva GPS para que la flecha y la camara queden fijas
+            double dLat = Math.abs(lat - lastLat) * 111320.0;
+            double dLon = Math.abs(lon - lastLon) * 111320.0 * Math.cos(Math.toRadians(lat));
+            if (Math.hypot(dLat, dLon) < 8.0) return;
+        }
         lastLat = lat;
         lastLon = lon;
-        if (!Float.isNaN(bearing) && speedKmh >= 4f) lastBearing = bearing;
+        if (!Float.isNaN(bearing) && speedKmh >= 8f) lastBearing = bearing;
         if (gMap != null) {
-            try { applyLocation(lat, lon, lastBearing, false); }
+            try { applyLocation(lat, lon, lastBearing, first); }
             catch (Throwable t) { Guard.log("GoogleMapHost updateLocation: " + t); }
         }
     }

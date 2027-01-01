@@ -55,6 +55,8 @@ final class MotoGp {
         void onMediaNext();
         void onRecenterMap();
         void onCycleAudioMode();
+        void onAnswerCall();
+        void onEndCall();
         void onMapSlotChanged(boolean visible, FrameLayout mapSlot);
         void onToast(String msg);
     }
@@ -159,9 +161,16 @@ final class MotoGp {
         private View obdDot;
         private TextView obdText;
         private TextView pillWeather;
+        private TextView pillWxAlert;
+        private TextView pillService;
         private TextView pillMil;
         private TextView pillNavTop;
         private TextView pillMsg;
+        private TextView pillProfile;
+        private boolean lastHighwayMode;
+        private boolean wxAlertShown;
+        private String wxAlertKind = "";
+        private boolean serviceShown;
         private LinearLayout pillClockBox;
         private TextView clockTimeTv;
         private View clockSep;
@@ -205,7 +214,7 @@ final class MotoGp {
         // Dock inferior guantes
         private LinearLayout btnMusicPlay;
         private TextView musicIcon, musicStateTxt, musicTrack;
-        private final View[] eqBars = new View[3];
+        private VoiceWaveView voiceWave;
         private TextView btnMusicNext;
         private TextView btnClusterMode;
         private TextView btnToggleMap;
@@ -218,23 +227,16 @@ final class MotoGp {
         private TextView mapSourceTag;
         private TextView fabAudio, fabSearch, fabCenter, fabObd;
 
-        // Overlay OBD + Banner WhatsApp
+        // Overlay OBD + Banner WhatsApp + Banner Llamada entrante
         private MotoObdOverlay obdOverlay;
         private MsgCenter.BannerView msgBanner;
+        private LinearLayout callBanner;
+        private TextView callTitleTv, callSubTv, btnCallAnswer, btnCallReject;
+        private boolean callBannerShown;
 
         private final Runnable uiTicker = new Runnable() {
-            int eqStep;
             @Override public void run() {
                 updateClockAndBattery();
-                if (isPlaying) {
-                    eqStep++;
-                    int[] h1 = { 4, 10, 6, 9 };
-                    int[] h2 = { 9, 5, 10, 4 };
-                    int[] h3 = { 6, 9, 4, 10 };
-                    setEqBarH(0, h1[eqStep & 3]);
-                    setEqBarH(1, h2[eqStep & 3]);
-                    setEqBarH(2, h3[eqStep & 3]);
-                }
                 if (lastCamAlert != null && lastCamAlert.level == SpeedCameraMonitor.ALERT_RED) {
                     camDangerPulse = !camDangerPulse;
                     styleCamBanner(lastCamAlert);
@@ -290,6 +292,13 @@ final class MotoGp {
         @Override protected void onDetachedFromWindow() {
             h.removeCallbacks(uiTicker);
             rightCol.animate().cancel();
+            if (btnTrip != null) btnTrip.animate().cancel();
+            if (pillWxAlert != null) pillWxAlert.animate().cancel();
+            if (pillService != null) pillService.animate().cancel();
+            if (pillProfile != null) pillProfile.animate().cancel();
+            if (callBanner != null) callBanner.animate().cancel();
+            if (camBanner != null) camBanner.animate().cancel();
+            if (turnCard != null) turnCard.animate().cancel();
             super.onDetachedFromWindow();
         }
 
@@ -331,6 +340,26 @@ final class MotoGp {
             LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, px(28), 1f);
             wlp.leftMargin = px(5);
             left.addView(pillWeather, wlp);
+
+            pillWxAlert = mkText(c, "FRÍO", 10f, true);
+            pillWxAlert.setGravity(Gravity.CENTER);
+            pillWxAlert.setPadding(px(7), 0, px(7), 0);
+            pillWxAlert.setSingleLine(true);
+            pillWxAlert.setVisibility(GONE);
+            pillWxAlert.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) { if (host != null) host.onOpenPicoYPlaca(); }
+            });
+            left.addView(pillWxAlert, pillLp(true));
+
+            pillService = mkText(c, "SERVICIO", 10f, true);
+            pillService.setGravity(Gravity.CENTER);
+            pillService.setPadding(px(7), 0, px(7), 0);
+            pillService.setSingleLine(true);
+            pillService.setVisibility(GONE);
+            pillService.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) { obdOverlay.open(MotoObdOverlay.TAB_SERVICE, dayMode); }
+            });
+            left.addView(pillService, pillLp(true));
 
             pillMil = mkText(c, "MIL", 11f, true);
             pillMil.setGravity(Gravity.CENTER);
@@ -478,8 +507,8 @@ final class MotoGp {
             btnTrip.setPadding(px(10), px(5), px(10), px(5));
             btnTrip.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) {
-                    tripCycleIdx = (tripCycleIdx + 1) % 4;
-                    updateTripLabel();
+                    tripCycleIdx = (tripCycleIdx + 1) % 6;
+                    animateTripTransition();
                 }
             });
             LayoutParams trlp = new LayoutParams(-2, -2);
@@ -487,6 +516,24 @@ final class MotoGp {
             trlp.leftMargin = px(6);
             trlp.topMargin = px(3);
             clusterBox.addView(btnTrip, trlp);
+
+            // Perfil automatico URBANO / CARRETERA (tocable para anular 2 min)
+            pillProfile = mkText(c, "URBANO", 10.5f, true);
+            pillProfile.setGravity(Gravity.CENTER);
+            pillProfile.setPadding(px(9), px(4), px(9), px(4));
+            pillProfile.setSingleLine(true);
+            pillProfile.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    tel.toggleRideProfile();
+                    applyRideProfile(tel.highwayMode, true);
+                    if (host != null) host.onToast(tel.highwayMode ? "Perfil CARRETERA (2 min)" : "Perfil URBANO (2 min)");
+                }
+            });
+            LayoutParams pflp = new LayoutParams(-2, -2);
+            pflp.gravity = Gravity.TOP | Gravity.RIGHT;
+            pflp.rightMargin = px(8);
+            pflp.topMargin = px(5);
+            clusterBox.addView(pillProfile, pflp);
 
             // Banner prioritario de fotomultas
             buildCamBanner(c);
@@ -776,19 +823,11 @@ final class MotoGp {
             musicStateTxt.setSingleLine(true);
             mTop.addView(musicStateTxt);
 
-            LinearLayout eqBox = new LinearLayout(c);
-            eqBox.setOrientation(LinearLayout.HORIZONTAL);
-            eqBox.setGravity(Gravity.BOTTOM);
-            eqBox.setPadding(px(4), 0, 0, 0);
-            for (int i = 0; i < 3; i++) {
-                View b = new View(c);
-                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(px(2.5f), px(4));
-                if (i > 0) elp.leftMargin = px(2);
-                eqBox.addView(b, elp);
-                eqBars[i] = b;
-            }
-            mTop.addView(eqBox, new LinearLayout.LayoutParams(-2, px(10)));
-            mCol.addView(mTop);
+            voiceWave = new VoiceWaveView(c);
+            LinearLayout.LayoutParams wvlp = new LinearLayout.LayoutParams(0, px(16), 1f);
+            wvlp.leftMargin = px(8);
+            mTop.addView(voiceWave, wvlp);
+            mCol.addView(mTop, new LinearLayout.LayoutParams(-1, -2));
 
             musicTrack = mkText(c, "Sin música", 11.5f, true);
             musicTrack.setSingleLine(true);
@@ -837,12 +876,115 @@ final class MotoGp {
             return dock;
         }
 
-        private void setEqBarH(int idx, int hDp) {
-            View b = eqBars[idx];
-            if (b == null) return;
-            ViewGroup.LayoutParams lp = b.getLayoutParams();
-            lp.height = px(hDp);
-            b.setLayoutParams(lp);
+        /** Ecualizador estilo Google Voice a 60 FPS, de lado a lado desde "SONANDO" hasta el borde derecho. */
+        private static final class VoiceWaveView extends View {
+            private final float dp;
+            private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF rf = new RectF();
+            private boolean playing;
+            private float amp; // 0 = pausa, 1 = sonando
+            private float phase;
+            private long lastMs;
+            private boolean running;
+            private int baseColor = 0xFF18C8FF;
+            private int peakColor = 0xFF7BE8FF;
+
+            VoiceWaveView(Context c) {
+                super(c);
+                this.dp = c.getResources().getDisplayMetrics().density;
+                barPaint.setStyle(Paint.Style.FILL);
+                setWillNotDraw(false);
+            }
+
+            void setColors(int base, int peak) {
+                baseColor = base;
+                peakColor = peak;
+                invalidate();
+            }
+
+            void setPlaying(boolean play) {
+                if (playing != play) {
+                    playing = play;
+                    ensureRun();
+                }
+            }
+
+            private void ensureRun() {
+                if (!running && isAttachedToWindow() && getVisibility() == VISIBLE) {
+                    running = true;
+                    lastMs = android.os.SystemClock.uptimeMillis();
+                    postOnAnimation(loop);
+                }
+            }
+
+            @Override protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (playing || amp > 0.01f) ensureRun();
+            }
+
+            @Override protected void onDetachedFromWindow() {
+                running = false;
+                removeCallbacks(loop);
+                super.onDetachedFromWindow();
+            }
+
+            @Override protected void onVisibilityChanged(View changedView, int visibility) {
+                super.onVisibilityChanged(changedView, visibility);
+                if (visibility == VISIBLE && isAttachedToWindow() && (playing || amp > 0.01f)) ensureRun();
+                else if (visibility != VISIBLE) { running = false; removeCallbacks(loop); }
+            }
+
+            private final Runnable loop = new Runnable() {
+                @Override public void run() {
+                    if (!running || !isAttachedToWindow() || getVisibility() != VISIBLE) {
+                        running = false;
+                        return;
+                    }
+                    long now = android.os.SystemClock.uptimeMillis();
+                    float dt = Math.min(0.05f, Math.max(0.001f, (now - lastMs) / 1000f));
+                    lastMs = now;
+                    float target = playing ? 1f : 0f;
+                    amp += (target - amp) * (1f - (float) Math.exp(-(playing ? 10f : 7f) * dt));
+                    if (playing || amp > 0.01f) {
+                        phase += dt * 7.8f;
+                        invalidate();
+                        postOnAnimation(this);
+                    } else {
+                        amp = 0f;
+                        running = false;
+                        invalidate();
+                    }
+                }
+            };
+
+            @Override protected void onDraw(Canvas c) {
+                int w = getWidth(), h = getHeight();
+                if (w <= 6 || h <= 4) return;
+                float barW = Math.max(2f, 2.8f * dp);
+                float gap = Math.max(2f, 3.2f * dp);
+                float step = barW + gap;
+                int count = Math.max(4, (int) ((w + gap) / step));
+                float totalW = count * barW + (count - 1) * gap;
+                float x0 = (w - totalW) * 0.5f;
+                float cy = h * 0.5f;
+                float minH = Math.max(2.2f, 2.8f * dp);
+                float maxH = h * 0.94f;
+                float rad = barW * 0.5f;
+
+                for (int i = 0; i < count; i++) {
+                    float t = count > 1 ? (float) i / (count - 1) : 0.5f;
+                    // Envolvente suave tipo Google Voice (mas viva en el centro, mas serena en los bordes)
+                    float env = 0.45f + 0.55f * (float) Math.sin(t * Math.PI);
+                    float w1 = (float) Math.sin(phase + i * 0.68f);
+                    float w2 = (float) Math.sin(phase * 1.45f - i * 0.41f);
+                    float norm = 0.5f + 0.5f * (0.65f * w1 + 0.35f * w2);
+                    float bh = minH + (maxH - minH) * (norm * env * amp);
+                    float left = x0 + i * step;
+                    rf.set(left, cy - bh * 0.5f, left + barW, cy + bh * 0.5f);
+                    barPaint.setColor((norm * env * amp > 0.62f) ? peakColor : baseColor);
+                    c.drawRoundRect(rf, rad, rad, barPaint);
+                }
+            }
         }
 
         private void applyClusterMode() {
@@ -959,6 +1101,7 @@ final class MotoGp {
 
             clusterBox.setBackground(boxBg(bgScreen, border, 14, 1));
             btnTrip.setTextColor(dim);
+            applyRideProfile(tel.highwayMode, false);
             tftView.setDayMode(day);
 
             marioHolder.setBackgroundColor(day ? 0xFF6CB4FF : 0xFF101B36);
@@ -983,7 +1126,7 @@ final class MotoGp {
             musicIcon.setTextColor(txt);
             musicStateTxt.setTextColor(cyan);
             musicTrack.setTextColor(txt);
-            for (View b : eqBars) b.setBackgroundColor(cyan);
+            if (voiceWave != null) voiceWave.setColors(cyan, day ? 0xFF38BDF8 : 0xFF8CEEFF);
 
             btnMusicNext.setBackground(boxBg(bgCard, border, 11, 2));
             btnMusicNext.setTextColor(txt);
@@ -1032,12 +1175,15 @@ final class MotoGp {
                 pillMil.setVisibility(GONE);
             }
 
-            tftView.setTelemetry(tel.speedKmh, tel.rpm, tel.rpmEstimated, tel.gear, tel.speedLimit, tel.shiftLightRpm);
+            tftView.setTelemetry(tel.speedKmh, tel.rpm, tel.rpmEstimated, tel.gear, tel.speedLimit,
+                tel.effectiveShiftRpm(), tel.isWarmingUp());
             marioView.setSpeedKmh(tel.speedKmh);
             marioHudSpd.setText(Math.round(tel.speedKmh) + " KM/H");
             marioHudGear.setText("MARCHA " + tel.gear);
 
             updateTripLabel();
+            updateServicePill();
+            if (tel.highwayMode != lastHighwayMode) applyRideProfile(tel.highwayMode, true);
 
             // Oculta automaticamente Aceite y Bateria si no hay OBD2 conectado (modo compacto horizontal)
             applyObdCardsVisibility(tel.obdConnected);
@@ -1104,9 +1250,150 @@ final class MotoGp {
 
         private void updateTripLabel() {
             if (tripCycleIdx == 0) btnTrip.setText(String.format(Locale.US, "TRIP 1  %.1f km", tel.tripKm));
-            else if (tripCycleIdx == 1) btnTrip.setText(String.format(Locale.US, "CONSUMO  %.1f km/L", MotoTelemetry.KM_PER_LITER_BASE));
-            else if (tripCycleIdx == 2) btnTrip.setText("AUTONOMÍA  " + Math.round(tel.estimatedRangeKm()) + " km");
+            else if (tripCycleIdx == 1) btnTrip.setText(String.format(Locale.US, "VEL. MEDIA  %.1f km/h", tel.avgMovingSpeedKmh()));
+            else if (tripCycleIdx == 2) btnTrip.setText("MARCHA / PARADA  " + tel.formatMoveStop());
+            else if (tripCycleIdx == 3) btnTrip.setText(String.format(Locale.US, "CONSUMO  %.1f km/L", MotoTelemetry.KM_PER_LITER_BASE));
+            else if (tripCycleIdx == 4) btnTrip.setText("AUTONOMÍA  " + Math.round(tel.estimatedRangeKm()) + " km");
             else btnTrip.setText("MOTOR  " + tel.formatEngineTime());
+        }
+
+        private void animateTripTransition() {
+            btnTrip.animate().cancel();
+            btnTrip.animate()
+                .alpha(0f)
+                .translationY(-px(6))
+                .setDuration(110L)
+                .setInterpolator(decel)
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        updateTripLabel();
+                        btnTrip.setTranslationY(px(6));
+                        btnTrip.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(150L)
+                            .setInterpolator(decel)
+                            .start();
+                    }
+                })
+                .start();
+        }
+
+        private void updateServicePill() {
+            if (pillService == null) return;
+            boolean want = tel.serviceKm <= 300f;
+            if (want) {
+                int rem = Math.max(0, Math.round(tel.serviceKm));
+                pillService.setText("SERVICIO " + rem + " km");
+                pillService.setBackground(boxBg(dayMode ? 0xFFFFF3CD : 0xFF2B1D00,
+                    dayMode ? 0xFFD48200 : 0xFFFFB020, 8, 1));
+                pillService.setTextColor(dayMode ? 0xFF7A4400 : 0xFFFFCF5C);
+            }
+            if (want && !serviceShown) {
+                serviceShown = true;
+                pillService.animate().cancel();
+                pillService.setVisibility(VISIBLE);
+                pillService.setAlpha(0f);
+                pillService.setScaleX(0.85f);
+                pillService.setScaleY(0.85f);
+                pillService.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(220L).setInterpolator(decel).start();
+            } else if (!want && serviceShown) {
+                serviceShown = false;
+                pillService.animate().cancel();
+                pillService.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f)
+                    .setDuration(180L).setInterpolator(decel)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            if (!serviceShown) pillService.setVisibility(GONE);
+                        }
+                    }).start();
+            }
+        }
+
+        void updateWeatherAlert(float tempC, int wmoCode) {
+            if (pillWxAlert == null) return;
+            boolean rain = (wmoCode >= 51 && wmoCode <= 67)
+                || (wmoCode >= 80 && wmoCode <= 82)
+                || (wmoCode >= 95 && wmoCode <= 99);
+            boolean cold = !Float.isNaN(tempC) && tempC <= 6f;
+            String kind = rain ? "LLUVIA" : (cold ? "FRÍO" : "");
+            boolean want = kind.length() > 0;
+
+            if (want) {
+                pillWxAlert.setText(kind);
+                if (rain) {
+                    pillWxAlert.setBackground(boxBg(dayMode ? 0xFFDBEAFE : 0xFF0A223D,
+                        dayMode ? 0xFF0284C7 : 0xFF38BDF8, 8, 1));
+                    pillWxAlert.setTextColor(dayMode ? 0xFF075985 : 0xFF7DD3FC);
+                } else {
+                    pillWxAlert.setBackground(boxBg(dayMode ? 0xFFE0F2FE : 0xFF0D2A3A,
+                        dayMode ? 0xFF0369A1 : 0xFF67E8F9, 8, 1));
+                    pillWxAlert.setTextColor(dayMode ? 0xFF0C4A6E : 0xFFA5F3FC);
+                }
+            }
+
+            if (want && (!wxAlertShown || !kind.equals(wxAlertKind))) {
+                wxAlertShown = true;
+                wxAlertKind = kind;
+                pillWxAlert.animate().cancel();
+                pillWxAlert.setVisibility(VISIBLE);
+                pillWxAlert.setAlpha(0f);
+                pillWxAlert.setScaleX(0.84f);
+                pillWxAlert.setScaleY(0.84f);
+                pillWxAlert.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(220L).setInterpolator(decel).start();
+            } else if (!want && wxAlertShown) {
+                wxAlertShown = false;
+                wxAlertKind = "";
+                pillWxAlert.animate().cancel();
+                pillWxAlert.animate().alpha(0f).scaleX(0.84f).scaleY(0.84f)
+                    .setDuration(180L).setInterpolator(decel)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            if (!wxAlertShown) pillWxAlert.setVisibility(GONE);
+                        }
+                    }).start();
+            }
+        }
+
+        private void applyRideProfile(boolean highway, boolean animate) {
+            lastHighwayMode = highway;
+            if (pillProfile == null) return;
+            int cyan = dayMode ? 0xFF0077B6 : 0xFF18C8FF;
+            int amber = dayMode ? 0xFFD48200 : 0xFFFFB020;
+            int bgCard = dayMode ? 0xFFF1F4F8 : 0xFF0C1017;
+            int border = dayMode ? 0xFF1D2430 : 0xFF252E3D;
+            int dim = dayMode ? 0xFF3D4859 : 0xFF9AA7BC;
+
+            pillProfile.setText(highway ? "CARRETERA" : "URBANO");
+            pillProfile.setBackground(boxBg(highway ? (dayMode ? 0xFFE0F2FE : 0xFF0A2438) : bgCard,
+                highway ? cyan : border, 8, highway ? 1.4f : 1f));
+            pillProfile.setTextColor(highway ? cyan : dim);
+
+            if (fuelTag != null) {
+                fuelTag.setText(highway ? (Math.round(tel.estimatedRangeKm()) + " km") : "VIRTUAL");
+                fuelTag.setTextColor(highway ? amber : dim);
+            }
+
+            if (animate) {
+                pillProfile.animate().cancel();
+                pillProfile.setScaleX(0.88f);
+                pillProfile.setScaleY(0.88f);
+                pillProfile.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(180L).setInterpolator(decel).start();
+
+                if (camBanner != null && camBanner.getVisibility() == VISIBLE) {
+                    camBanner.animate().cancel();
+                    camBanner.animate().scaleX(highway ? 1.03f : 1f).scaleY(highway ? 1.03f : 1f)
+                        .setDuration(220L).setInterpolator(decel).start();
+                }
+                if (turnCard != null) {
+                    turnCard.animate().cancel();
+                    turnCard.animate().scaleX(highway ? 1.015f : 1f).scaleY(highway ? 1.015f : 1f)
+                        .setDuration(220L).setInterpolator(decel).start();
+                }
+            }
         }
 
         void updateWeatherAndPico(String cityTemp, PicoYPlaca.Result pp) {
@@ -1144,9 +1431,7 @@ final class MotoGp {
             musicIcon.setText(playing ? "❚❚" : "▶");
             musicStateTxt.setText(playing ? "SONANDO" : "PAUSA");
             musicTrack.setText(trackTitle);
-            if (!playing) {
-                setEqBarH(0, 4); setEqBarH(1, 4); setEqBarH(2, 4);
-            }
+            if (voiceWave != null) voiceWave.setPlaying(playing);
         }
 
         void updateCameraAlert(SpeedCameraMonitor.CameraAlert alert) {
@@ -1196,6 +1481,100 @@ final class MotoGp {
             msgBanner.bringToFront();
             msgBanner.show(item, autoRead);
             syncAll();
+        }
+
+        private void ensureCallBanner() {
+            if (callBanner != null) return;
+            callBanner = new LinearLayout(ctx);
+            callBanner.setOrientation(LinearLayout.HORIZONTAL);
+            callBanner.setGravity(Gravity.CENTER_VERTICAL);
+            callBanner.setPadding(px(16), px(12), px(14), px(12));
+            callBanner.setBackground(boxBg(0xF20D1420, 0xFF22C55E, 14, 2));
+            callBanner.setVisibility(GONE);
+
+            LinearLayout info = new LinearLayout(ctx);
+            info.setOrientation(LinearLayout.VERTICAL);
+            callTitleTv = mkText(ctx, "LLAMADA ENTRANTE", 11.5f, true);
+            callTitleTv.setTextColor(0xFF4ADE80);
+            callSubTv = mkText(ctx, "Número desconocido", 22f, true);
+            callSubTv.setTextColor(0xFFFFFFFF);
+            callSubTv.setSingleLine(true);
+            callSubTv.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(callTitleTv);
+            info.addView(callSubTv);
+            callBanner.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            btnCallReject = mkText(ctx, "COLGAR", 14f, true);
+            btnCallReject.setTextColor(0xFFFFFFFF);
+            btnCallReject.setGravity(Gravity.CENTER);
+            btnCallReject.setPadding(px(20), px(14), px(20), px(14));
+            btnCallReject.setBackground(boxBg(0xFFD90429, 0xFFFF6B7A, 12, 1.5f));
+            btnCallReject.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    hideIncomingCall();
+                    if (host != null) host.onEndCall();
+                }
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, px(54));
+            rlp.leftMargin = px(12);
+            callBanner.addView(btnCallReject, rlp);
+
+            btnCallAnswer = mkText(ctx, "CONTESTAR", 14f, true);
+            btnCallAnswer.setTextColor(0xFF000000);
+            btnCallAnswer.setGravity(Gravity.CENTER);
+            btnCallAnswer.setPadding(px(20), px(14), px(20), px(14));
+            btnCallAnswer.setBackground(boxBg(0xFF35E26B, 0xFFFFFFFF, 12, 1.5f));
+            btnCallAnswer.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    hideIncomingCall();
+                    if (host != null) host.onAnswerCall();
+                }
+            });
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, px(54));
+            alp.leftMargin = px(10);
+            callBanner.addView(btnCallAnswer, alp);
+
+            LayoutParams lp = new LayoutParams(-1, -2);
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.setMargins(px(16), px(44), px(16), 0);
+            addView(callBanner, lp);
+        }
+
+        void showIncomingCall(String number) {
+            ensureCallBanner();
+            String label = (number != null && number.trim().length() > 0) ? number.trim() : "Llamada entrante";
+            callSubTv.setText(label);
+            callBanner.bringToFront();
+            if (!callBannerShown) {
+                callBannerShown = true;
+                callBanner.animate().cancel();
+                callBanner.setVisibility(VISIBLE);
+                callBanner.setTranslationY(-px(90));
+                callBanner.setAlpha(0f);
+                callBanner.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setDuration(240L)
+                    .setInterpolator(decel)
+                    .start();
+            }
+        }
+
+        void hideIncomingCall() {
+            if (callBanner == null || !callBannerShown) return;
+            callBannerShown = false;
+            callBanner.animate().cancel();
+            callBanner.animate()
+                .translationY(-px(90))
+                .alpha(0f)
+                .setDuration(190L)
+                .setInterpolator(decel)
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (!callBannerShown && callBanner != null) callBanner.setVisibility(GONE);
+                    }
+                })
+                .start();
         }
 
         void setAudioMode(int mode) {
