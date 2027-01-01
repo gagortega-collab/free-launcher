@@ -74,20 +74,34 @@ final class Cristal {
         return 0xFF64748B;
     }
 
-    /** cubic-bezier(.22,1.12,.36,1) del diseño: llega rápido, se pasa un poquito y vuelve (PathInterpolator es de API 21). */
+    /** cubic-bezier(.22,1.12,.36,1) del diseño precalculado en LUT O(1) para 60 FPS sin bucles por cuadro. */
     static final class Spring implements android.view.animation.Interpolator {
+        private static final int N = 128;
+        private static final float[] LUT = new float[N + 1];
+        static {
+            for (int k = 0; k <= N; k++) {
+                float x = k / (float) N;
+                float lo = 0, hi = 1, t = x;
+                for (int i = 0; i < 18; i++) {
+                    float v = b(0.22f, 0.36f, t);
+                    if (Math.abs(v - x) < 0.0005f) break;
+                    if (v < x) lo = t; else hi = t;
+                    t = (lo + hi) / 2;
+                }
+                LUT[k] = b(1.12f, 1f, t);
+            }
+            LUT[0] = 0f;
+            LUT[N] = 1f;
+        }
         private static float b(float a, float c, float t) { float u = 1 - t; return 3 * u * u * t * a + 3 * u * t * t * c + t * t * t; }
         @Override public float getInterpolation(float x) {
-            if (x <= 0) return 0;
-            if (x >= 1) return 1;
-            float lo = 0, hi = 1, t = x;
-            for (int i = 0; i < 18; i++) {
-                float v = b(0.22f, 0.36f, t);
-                if (Math.abs(v - x) < 0.0005f) break;
-                if (v < x) lo = t; else hi = t;
-                t = (lo + hi) / 2;
-            }
-            return b(1.12f, 1f, t);
+            if (x <= 0f) return 0f;
+            if (x >= 1f) return 1f;
+            float pos = x * N;
+            int i = (int) pos;
+            if (i >= N) return 1f;
+            float f = pos - i;
+            return LUT[i] + (LUT[i + 1] - LUT[i]) * f;
         }
     }
 
@@ -231,6 +245,9 @@ final class Cristal {
         private final int[] la = new int[2], lb = new int[2];
         private Bitmap shaderOf;
         private float gw = -1, gh = -1, rimAt = Float.NaN;
+        private boolean moving;
+        private final int[] rimCols;
+        private static final float[] RIM_STOPS = {0f, 0.28f, 0.6f, 1f};
 
         Glass(Context c, float s, float radiusDp, boolean light, int veil, Stage stage) {
             super(c);
@@ -238,6 +255,9 @@ final class Cristal {
             this.light = light;
             this.veil = veil;
             this.stage = stage;
+            this.rimCols = light
+                ? new int[]{0xFFFFFFFF, 0x80FFFFFF, 0x40FFFFFF, 0xE6FFFFFF}
+                : new int[]{0xE6FFFFFF, 0x30FFFFFF, 0x08FFFFFF, 0x80FFFFFF};
             radius = radiusDp * s;
             setWillNotDraw(false);
             pRim.setStyle(Paint.Style.STROKE);
@@ -250,6 +270,12 @@ final class Cristal {
 
         Glass flat() { shadow = false; return this; }
         void setVeil(int v) { if (v != veil) { veil = v; invalidate(); } }
+        /** Congela la recompilacion del borde de luz durante el deslizamiento GPU para 60 FPS limpios. */
+        void setMoving(boolean m) {
+            if (moving == m) return;
+            moving = m;
+            if (!m) { rimAt = Float.NaN; invalidate(); }
+        }
 
         void setPulseColor(int rgb, long halfPeriodMs) {
             int clean = rgb & 0x00FFFFFF;
@@ -356,6 +382,7 @@ final class Cristal {
 
         /** El borde de luz: fuerte arriba a la izquierda y abajo a la derecha; la luz viene de un punto fijo de la pantalla. */
         private void rim(float w, float h) {
+            if (moving && !Float.isNaN(rimAt)) return;
             View root = getRootView();
             float W = root != null && root.getWidth() > 0 ? root.getWidth() : w;
             float at = Math.round((la[0] + w / 2) / W * 24) / 24f;
@@ -365,8 +392,7 @@ final class Cristal {
             float vx = (float) Math.sin(a), vy = (float) -Math.cos(a), len = Math.abs(w * vx) + Math.abs(h * vy);
             float x0 = w / 2 - vx * len / 2, y0 = h / 2 - vy * len / 2;
             pRim.setShader(new LinearGradient(x0, y0, x0 + vx * len, y0 + vy * len,
-                new int[]{light ? 0xFFFFFFFF : 0xE6FFFFFF, light ? 0x80FFFFFF : 0x30FFFFFF, light ? 0x40FFFFFF : 0x08FFFFFF, light ? 0xE6FFFFFF : 0x80FFFFFF},
-                new float[]{0f, 0.28f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                rimCols, RIM_STOPS, Shader.TileMode.CLAMP));
         }
 
         /** El mapa desenfocado detrás de la pieza. false si todavía no hay mapa o si Google Maps está encima. */
@@ -493,7 +519,9 @@ final class Cristal {
     static final class Cover extends PlayerArt {
         private final float radius;
         private final int accent;
-        private Bitmap art, own;
+        private Bitmap art, own, shaderSrc;
+        private BitmapShader cachedShader;
+        private int shaderW = -1, shaderH = -1;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
         private final Matrix m = new Matrix();
@@ -527,12 +555,15 @@ final class Cristal {
                 if (own == null || own.getWidth() != Math.min(w, 320)) own = sunset(Math.min(w, 320), accent);
                 b = own;
             }
-            BitmapShader sh = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            float k = Math.max(w / (float) b.getWidth(), h / (float) b.getHeight());
-            m.setScale(k, k);
-            m.postTranslate((w - b.getWidth() * k) / 2f, (h - b.getHeight() * k) / 2f);
-            sh.setLocalMatrix(m);
-            p.setShader(sh);
+            if (b != shaderSrc || w != shaderW || h != shaderH || cachedShader == null) {
+                shaderSrc = b; shaderW = w; shaderH = h;
+                cachedShader = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                float k = Math.max(w / (float) b.getWidth(), h / (float) b.getHeight());
+                m.setScale(k, k);
+                m.postTranslate((w - b.getWidth() * k) / 2f, (h - b.getHeight() * k) / 2f);
+                cachedShader.setLocalMatrix(m);
+                p.setShader(cachedShader);
+            }
             r.set(0, 0, w, h);
             float rr = Math.min(radius, Math.min(w, h) / 2f);
             c.drawRoundRect(r, rr, rr, p);
@@ -638,29 +669,29 @@ final class Cristal {
             c.drawCircle(x, y + 1.5f * k, kr + 0.6f * k, dot);
             dot.setColor(knob);
             c.drawCircle(x, y, kr, dot);
-            if ((playing || settling) && isShown()) postInvalidateDelayed(Build.VERSION.SDK_INT < 21 ? 60 : 33);
+            if ((playing || settling) && isShown()) postInvalidateOnAnimation();
         }
     }
 
-    /** Las tres barritas de música de la pestañita (quietas en pausa). */
+    /** Las tres barritas de música de la pestañita (60 FPS sincronizados con VSync, quietas en pausa). */
     static final class Eq extends View {
+        private static final float[] FULL = {0.66f, 1f, 0.48f};
         private final float k;
         private boolean playing;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
         Eq(Context c, float s, int accent) { super(c); k = s; p.setColor(accent); }
-        void setPlaying(boolean on) { if (on != playing) { playing = on; invalidate(); } }
+        void setPlaying(boolean on) { if (on != playing) { playing = on; postInvalidateOnAnimation(); } }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), bw = 4 * k, gap = (w - 3 * bw) / 2f;
-            float[] full = {0.66f, 1f, 0.48f};
             long now = SystemClock.uptimeMillis();
             for (int i = 0; i < 3; i++) {
-                float a = playing ? 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(now / 900.0 * Math.PI + i * 1.9)) : 0.6f;
-                float bh = Math.max(bw, h * full[i] * a);
+                float a = playing ? 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(now / 620.0 * Math.PI + i * 1.9)) : 0.6f;
+                float bh = Math.max(bw, h * FULL[i] * a);
                 r.set(i * (bw + gap), h - bh, i * (bw + gap) + bw, h);
                 c.drawRoundRect(r, bw / 2, bw / 2, p);
             }
-            if (playing && isShown()) postInvalidateDelayed(60);
+            if (playing && isShown()) postInvalidateOnAnimation();
         }
     }
 
@@ -672,7 +703,13 @@ final class Cristal {
      * llega a 120 km/h (80 mph) y se estira sola si se va más rápido.
      */
     static final class Speed extends View {
-        private static final float TAU = 0.35f;
+        private static final float TAU = 0.20f;
+        private static final String[] SPEED_STRS = new String[301];
+        private static final String[] LIMIT_STRS = new String[201];
+        static {
+            for (int i = 0; i < SPEED_STRS.length; i++) SPEED_STRS[i] = Integer.toString(i);
+            for (int i = 0; i < LIMIT_STRS.length; i++) LIMIT_STRS[i] = Integer.toString(i);
+        }
         private final float k;
         private final boolean strip, light;
         private final int accent, text, muted, off;
@@ -760,14 +797,17 @@ final class Cristal {
             small.setTextAlign(Paint.Align.CENTER);
             small.setTextSize(rr * (limit > 99 ? 0.66f : 0.78f));
             small.setColor(over ? 0xFFFFFFFF : 0xFF111111);
-            c.drawText(String.valueOf(limit), cx, cy + small.getTextSize() * 0.36f, small);
+            int li = limit < 0 ? 0 : (limit >= LIMIT_STRS.length ? LIMIT_STRS.length - 1 : limit);
+            c.drawText(LIMIT_STRS[li], cx, cy + small.getTextSize() * 0.36f, small);
         }
 
         @Override protected void onDraw(Canvas c) {
             boolean moving = step();
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            String num = ok ? String.valueOf(Math.round(val)) : "--", unit = mph ? "mph" : "km/h";
+            int si = Math.round(val);
+            if (si < 0) si = 0; else if (si >= SPEED_STRS.length) si = SPEED_STRS.length - 1;
+            String num = ok ? SPEED_STRS[si] : "--", unit = mph ? "mph" : "km/h";
             if (tach.step()) moving = true;
             if (strip) {
                 float p = 16 * k, nw = 70 * k, fs = h * 0.42f;
@@ -805,7 +845,7 @@ final class Cristal {
                 else if (tach.visible()) tach.draw(c, w - rr, top * 0.5f, rr, 0xFFE5332A, text, muted);
                 ticks(c, 0, h - tk, w, tk);
             }
-            if (moving) postInvalidateDelayed(Build.VERSION.SDK_INT < 21 ? 33 : 16);
+            if (moving) postInvalidateOnAnimation();
         }
     }
 

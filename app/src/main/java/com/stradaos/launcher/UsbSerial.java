@@ -362,6 +362,19 @@ final class UsbSerial {
         }
     }
 
+    /** Lee bytes binarios disponibles esperando como mucho waitMs (para protocolos binarios como TPMS USB). */
+    int readBytes(byte[] dst, int waitMs) {
+        if (dst == null || dst.length == 0 || conn == null) return -1;
+        if (pos >= len) fill(waitMs);
+        if (conn == null) return -1;
+        int avail = len - pos;
+        if (avail <= 0) return 0;
+        int n = Math.min(avail, dst.length);
+        System.arraycopy(buf, pos, dst, 0, n);
+        pos += n;
+        return n;
+    }
+
     /** Lee lo que llegue durante ms (para reconocer al ELM327 al probar velocidades). */
     String readFor(int ms) {
         StringBuilder sb = new StringBuilder();

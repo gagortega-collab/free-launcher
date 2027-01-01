@@ -337,6 +337,10 @@ public class Main extends Activity {
             public void onNewMessage(MsgCenter.Item item) { showMsgBanner(item); }
             public void onInboxChanged() { crRenderMsg(); if (motoDash != null) motoDash.syncAll(); }
         });
+        UsbTpms.setListener(new UsbTpms.Listener() {
+            public void onTpmsChanged() { updateTpmsUi(); }
+        });
+        if (UsbTpms.isEnabled(prefs)) UsbTpms.start(this, prefs);
         Dlg.open = 0;
         Dlg.onChange = new Runnable() { public void run() { winCheck(); } };
         if (MapWin.possible()) {
@@ -515,6 +519,7 @@ public class Main extends Activity {
     protected void onDestroy() {
         if (winSeen != null) winSeen.stop();
         releaseMotoPhoneListener();
+        UsbTpms.stop();
         try { stopGps(); } catch (Throwable ignored) { }   // 2.47.2: onPause ya no lo apaga al instante
         if (Canal.PLAY) Pay.end();
         removeWelcome();
@@ -2035,7 +2040,7 @@ public class Main extends Activity {
         mgWxDesc = null; mgWxHiLo = null; mgMaintTv = null; mgMaintLeftTv = null; mgMaintIc = null; mgSpeedHead = null;
         if (mgLink != null) { mgLink.removeSurface(); mgLink = null; }
         crClock = false; crStage = null; crPanel = null; crHandle = null; crObdBox = null; crStripBox = null; crNavBox = null; crSearch = null;
-        crPill = null; crCtl = null; crStripV = null; crBig = null; crMario = null; crPpTv = null; crPpW = 0; crWave = null; crEq = null; crMini = null; crTabDot = null; crHideIc = null;
+        crPill = null; crCtl = null; crStripV = null; crBig = null; crMario = null; crPpTv = null; crPpW = 0; crTpmsTv = null; crTpmsW = 0; crTpmsCarView = null; crTpmsAlert = null; crTpmsAlertTv = null; crTpmsAlertShown = false; crWave = null; crEq = null; crMini = null; crTabDot = null; crHideIc = null;
         crShowIc = null; crTitle = null; crAmTv = null; crWxTv = null; crWxIc = null; crBody = null; crMaintBox = null; crWxBox = null; crMsgBox = null;
         crAppsBox = null; crObdTiles = null; crPanes.clear(); crTabIcs.clear(); crTileTv.clear();
         if (crAnim != null) { crAnim.cancel(); crAnim = null; }
@@ -5520,7 +5525,7 @@ public class Main extends Activity {
         motoTel.applyMotoObdThresholds(true);
         if (googleMapHost != null) googleMapHost.onPause();
         googleMapSlot = null;
-        crStage = null; crPpTv = null; crPill = null; crMario = null; crStripV = null; crBig = null;
+        crStage = null; crPpTv = null; crPill = null; crTpmsTv = null; crTpmsW = 0; crTpmsCarView = null; crTpmsAlert = null; crTpmsAlertTv = null; crTpmsAlertShown = false; crMario = null; crStripV = null; crBig = null;
         trackTv = null; navHud = null; mapTagBox = null;
 
         int safeL = cutoutInsetPx(true);
@@ -8311,6 +8316,16 @@ public class Main extends Activity {
     private String crTab = "music";
     private boolean crClock, crHid;
     private android.animation.ValueAnimator crAnim;
+    private static final Cristal.Spring CR_SPRING = new Cristal.Spring();
+    private static final android.view.animation.DecelerateInterpolator CR_DECEL = new android.view.animation.DecelerateInterpolator(2.2f);
+    private TextView crTpmsTv;
+    private float crTpmsW;
+    private UsbTpms.CarView crTpmsCarView;
+    private Cristal.Glass crTpmsAlert;
+    private TextView crTpmsAlertTv;
+    private boolean crTpmsAlertShown;
+    private long crTpmsAlertMutedUntil;
+    private View[] crFloatingViews;
     private float crRailX, crRailW, crPX0, crPX1, crPY, crPW, crPH, crStripW, crStripH, crCtlY, crHW, crHH, crEdgeL, crEdgeR, crDockY, crDockH, crNavW, crPillW, crBodyW, crBodyH;
     /** Dónde está cada pieza ahora: panel x/y/opacidad, pestañita x/y/opacidad, guía x, clima x, botones x, velocímetro x/y, márgenes del mapa izq/der/abajo. */
     private final float[] crNow = new float[14];
@@ -8414,7 +8429,10 @@ public class Main extends Activity {
             liveMap.setBottomCover(p[13] * s);
             liveMap.setAttributionCentered((p[11] + (mapW - p[11] - p[12]) / 2) * s, (boardH - 4) * s);
         }
-        for (View v : new View[]{crPanel, crHandle, crNavBox, crSearch, crPill, crCtl, crStripBox, crObdBox}) crDirty(v);
+        // Solo invalida vidrios si el Stage OSM desenfocado esta visible; sobre Google Maps es pura traslacion GPU 60 FPS
+        if (crStage != null && crStage.getVisibility() == View.VISIBLE && crFloatingViews != null) {
+            for (int i = 0; i < crFloatingViews.length; i++) crDirty(crFloatingViews[i]);
+        }
     }
 
     /** El vidrio se vuelve a pintar donde quedó (lo que se ve detrás cambia con el lugar). */
@@ -8424,7 +8442,25 @@ public class Main extends Activity {
         else if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) crDirty(((ViewGroup) v).getChildAt(i));
     }
 
-    /** Pasa el panel de lado, lo esconde o lo muestra, con todo lo demás acompañando. */
+    /** Micro-animacion tactil GPU (0.92x al tocar, rebote elastico al soltar) sin interferir con onClick. */
+    private void crPress(final View v) {
+        if (v == null) return;
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View x, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    x.animate().cancel();
+                    x.animate().scaleX(0.92f).scaleY(0.92f).setDuration(85L).setInterpolator(CR_DECEL).start();
+                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    x.animate().cancel();
+                    x.animate().scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(CR_SPRING).start();
+                }
+                return false;
+            }
+        });
+    }
+
+    /** Pasa el panel de lado, lo esconde o lo muestra, con todo lo demás acompañando a 60 FPS GPU. */
     private void crGo(boolean right, boolean hid, boolean anim) {
         crHid = hid;
         SharedPreferences.Editor e = prefs.edit().putBoolean("cr_hidden", hid);
@@ -8439,18 +8475,28 @@ public class Main extends Activity {
         // la pestañita sale y entra por su lado, sin cruzar la pantalla
         if (from[5] < 0.02f) { from[3] = to[3] + (vertical ? 0 : crRight() ? 40 : -40); from[4] = to[4] + (vertical ? 40 : 0); }
         if (from[2] < 0.02f && !hid) { float[] h0 = crPlaces(crRight(), true); from[0] = h0[0]; from[1] = h0[1]; }
+        final boolean gpuLayer = crStage == null || crStage.getVisibility() != View.VISIBLE;
+        if (crPanel != null) { crPanel.setMoving(true); if (gpuLayer) crPanel.setLayerType(View.LAYER_TYPE_HARDWARE, null); }
+        if (crHandle != null) { crHandle.setMoving(true); if (gpuLayer) crHandle.setLayerType(View.LAYER_TYPE_HARDWARE, null); }
         crAnim = android.animation.ValueAnimator.ofFloat(0, 1);
-        crAnim.setDuration(dur(750));
+        crAnim.setDuration(dur(380));
         crAnim.setInterpolator(new android.view.animation.LinearInterpolator());
-        final Cristal.Spring sp = new Cristal.Spring();
         crAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
             final float[] p = new float[from.length];
             public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                float t = (Float) a.getAnimatedValue(), k = sp.getInterpolation(t), f = Math.min(1, t * 1.9f);
+                float t = (Float) a.getAnimatedValue(), k = CR_SPRING.getInterpolation(t), f = Math.min(1, t * 2.1f);
                 for (int i = 0; i < p.length; i++) p[i] = from[i] + (to[i] - from[i]) * (i == 2 || i == 5 ? f : k);
                 crApply(p);
-                if (t >= 1f) crMoved();
             }
+        });
+        crAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            private void finishLayer() {
+                if (crPanel != null) { crPanel.setMoving(false); if (gpuLayer) crPanel.setLayerType(View.LAYER_TYPE_NONE, null); }
+                if (crHandle != null) { crHandle.setMoving(false); if (gpuLayer) crHandle.setLayerType(View.LAYER_TYPE_NONE, null); }
+                if (crFloatingViews != null) for (int i = 0; i < crFloatingViews.length; i++) crDirty(crFloatingViews[i]);
+            }
+            @Override public void onAnimationEnd(android.animation.Animator a) { finishLayer(); crMoved(); }
+            @Override public void onAnimationCancel(android.animation.Animator a) { finishLayer(); }
         });
         crAnim.start();
     }
@@ -8522,6 +8568,8 @@ public class Main extends Activity {
         crBuildRail();
         crBuildPanel();
         crBuildHandle();
+        crBuildTpmsAlert();
+        crFloatingViews = new View[]{crPanel, crHandle, crNavBox, crSearch, crPill, crCtl, crStripBox, crObdBox};
         crArrows();
         crApply(crPlaces(crRight(), crHid));
         if (liveMap != null) liveMap.setFloating(crNavBox, crSearch, crPill, crCtl, crStripBox, crObdBox, crPanel, crHandle);
@@ -8529,6 +8577,7 @@ public class Main extends Activity {
         crRenderMaint();
         crRenderApps();
         crRenderObd();
+        updateTpmsUi();
         updateOilBadge();
         updateNavHud();
         updateMapTag();
@@ -8636,6 +8685,15 @@ public class Main extends Activity {
         pp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showPicoYPlacaDialog(); } });
         crPpTv = pp;
         row.addView(pp, new LinearLayout.LayoutParams(-2, -2));
+        TextView tpmsTv = crTv("", mob ? 14f : 12f, false, true);
+        tpmsTv.setPadding((int) ((mob ? 11 : 9) * s), (int) ((mob ? 6 : 4) * s), (int) ((mob ? 11 : 9) * s), (int) ((mob ? 6 : 4) * s));
+        tpmsTv.setVisibility(View.GONE);
+        tpmsTv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { crOpenTpmsDetail(); } });
+        LinearLayout.LayoutParams tplp = new LinearLayout.LayoutParams(-2, -2);
+        tplp.leftMargin = (int) (6 * s);
+        crTpmsTv = tpmsTv;
+        crTpmsW = 0f;
+        row.addView(tpmsTv, tplp);
         boolean wx = prefs.getBoolean("weather_on", true);
         crWxTv = null; crWxIc = null;
         if (wx) {
@@ -8672,10 +8730,10 @@ public class Main extends Activity {
         crPill = g;
         updatePicoYPlacaUi();
         PicoYPlaca.refreshIfNeeded(this, false, new Runnable() { public void run() { h.post(new Runnable() { public void run() { updatePicoYPlacaUi(); } }); } });
-        crPillW = 16 + crPpW + (wx ? 84 : 0) + n * 36;
+        crPillW = 16 + crPpW + crTpmsW + (wx ? 84 : 0) + n * 36;
         row.setPadding((int) (8 * s), 0, (int) (8 * s), 0);
         g.addView(row, new FrameLayout.LayoutParams(-1, -1));
-        if (!wx && n == 0 && crPpW == 0) { crPillW = 0; g.setVisibility(View.GONE); }
+        if (!wx && n == 0 && crPpW == 0 && crTpmsW == 0) { crPillW = 0; g.setVisibility(View.GONE); }
         place(board, g, 0, vertical ? 16 : CR_M, Math.max(1, crPillW), mob ? 54 : 44);
     }
 
@@ -8688,7 +8746,7 @@ public class Main extends Activity {
         if (crPill == null || crPillSt == null) return;
         int n = 0;
         for (int i = 0; i < crPillSt.getChildCount(); i++) if (crPillSt.getChildAt(i).getVisibility() == View.VISIBLE) n++;
-        float w = 16 + crPpW + (crPillWx ? 84 : 0) + n * 36;
+        float w = 16 + crPpW + crTpmsW + (crPillWx ? 84 : 0) + n * 36;
         if (w == crPillW) return;
         crPillW = w;
         ViewGroup.LayoutParams lp = crPill.getLayoutParams();
@@ -8939,6 +8997,7 @@ public class Main extends Activity {
                     if (k == 2) liveMap.autoZoom(); else liveMap.zoomBy(k == 0 ? 1 : -1);
                 }
             }});
+            crPress(g);
             place(box, g, 0, i * (b + 10), b, b);
         }
         // 4to boton: acceso rapido de audio en 3 estados (tipo Waze)
@@ -8951,6 +9010,7 @@ public class Main extends Activity {
         ag.setOnClickListener(new View.OnClickListener() { public void onClick(View x) {
             cycleAudioAlertMode();
         }});
+        crPress(ag);
         place(box, ag, 0, 3 * (b + 10), b, b);
 
         place(board, box, 0, crCtlY, b, 4 * b + 30);
@@ -9169,7 +9229,7 @@ public class Main extends Activity {
         tabs.add(new String[]{"maint", "build", "Mantenimientos"});
         tabs.add(new String[]{"msg", "chat", "Mensajes"});
         tabs.add(new String[]{"apps", "apps", "Accesos directos (apps)"});
-        if (Obd.status == Obd.LIVE) tabs.add(new String[]{"car", "speed", "Velocidad"});
+        if (Obd.status == Obd.LIVE || UsbTpms.shouldShowInUi(prefs) || UsbTpms.isEnabled(prefs)) tabs.add(new String[]{"car", "speed", "Vehículo y llantas"});
         float ts = vertical ? 50 : 44, gap = vertical ? 8 : 10, tx = vertical ? 18 : 10, ty = vertical ? 16 : 66;
         crTabDot = new View(this);
         crTabDot.setBackground(Cristal.Pane.soft(s, ts / 2, LIGHT));
@@ -9199,6 +9259,7 @@ public class Main extends Activity {
         hide.setContentDescription(I18n.t("Ocultar el panel"));
         place(g, hide, hx, hy, hb, hb);
         hide.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { crGo(crRight(), true, true); } });
+        crPress(hide);
         if (!vertical) {
             FrameLayout swap = new FrameLayout(this);
             swap.setBackground(Cristal.Pane.soft(s, hb / 2, LIGHT));
@@ -9209,6 +9270,7 @@ public class Main extends Activity {
             swap.setContentDescription(I18n.t("Pasar el panel al otro lado"));
             place(g, swap, hx - hb - 6, hy, hb, hb);
             swap.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { crGo(!crRight(), false, true); } });
+            crPress(swap);
         }
         crTitle = crTv("", 12, true, true);
         crTitle.setGravity(Gravity.CENTER_VERTICAL);
@@ -9258,15 +9320,26 @@ public class Main extends Activity {
         if ("msg".equals(tab)) { MsgCenter.markAllRead(); crRenderMsg(); }
         int i = 0, at = 0;
         for (String k : crPanes.keySet()) { if (k.equals(tab)) at = i; i++; }
-        for (int k = 0; k < crTabIcs.size(); k++) crTabIcs.get(k).setAlpha(k == at ? 1f : 0.55f);
+        for (int k = 0; k < crTabIcs.size(); k++) {
+            ImageView iv = crTabIcs.get(k);
+            boolean sel = (k == at);
+            iv.animate().cancel();
+            if (anim) {
+                iv.animate().alpha(sel ? 1f : 0.52f).scaleX(sel ? 1.10f : 0.94f).scaleY(sel ? 1.10f : 0.94f)
+                    .setDuration(dur(210)).setInterpolator(CR_DECEL).start();
+            } else {
+                iv.setAlpha(sel ? 1f : 0.52f);
+                iv.setScaleX(sel ? 1.10f : 0.94f);
+                iv.setScaleY(sel ? 1.10f : 0.94f);
+            }
+        }
         float off = at * (vertical ? 58 : 54) * s;
-        Cristal.Spring sp = new Cristal.Spring();
         crTabDot.animate().cancel();
         if (anim) {
-            if (vertical) crTabDot.animate().translationX(off).setDuration(dur(520)).setInterpolator(sp);
-            else crTabDot.animate().translationY(off).setDuration(dur(520)).setInterpolator(sp);
+            if (vertical) crTabDot.animate().translationX(off).setDuration(dur(320)).setInterpolator(CR_SPRING).start();
+            else crTabDot.animate().translationY(off).setDuration(dur(320)).setInterpolator(CR_SPRING).start();
         } else if (vertical) crTabDot.setTranslationX(off); else crTabDot.setTranslationY(off);
-        crTitleText();
+        crTitleText(anim);
         for (FrameLayout p : crPanes.values()) {
             p.animate().cancel();
             if (p != in && p != out) p.setVisibility(View.INVISIBLE);
@@ -9276,26 +9349,15 @@ public class Main extends Activity {
         if (!anim) {
             if (out != null) out.setVisibility(View.INVISIBLE);
             in.setAlpha(1); in.setTranslationY(0); in.setScaleX(1); in.setScaleY(1);
-            if (SDK >= 31) CristalLive.fog(in, 0);
             return;
         }
-        in.setAlpha(0); in.setTranslationY(18 * s); in.setScaleX(0.965f); in.setScaleY(0.965f);
-        in.animate().alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(dur(520)).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).withLayer();
-        if (out != null) out.animate().alpha(0).translationY(-12 * s).setDuration(dur(220)).withLayer().withEndAction(new Runnable() { public void run() {
+        // Transicion 100% GPU (alpha + translationY + scale) sin RenderEffect blur por cuadro -> 60 FPS en Mali-G31
+        in.setAlpha(0); in.setTranslationY(14 * s); in.setScaleX(0.972f); in.setScaleY(0.972f);
+        in.animate().alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(dur(290)).setInterpolator(CR_DECEL).withLayer().start();
+        if (out != null) out.animate().alpha(0).translationY(-10 * s).setDuration(dur(160)).setInterpolator(CR_DECEL).withLayer().withEndAction(new Runnable() { public void run() {
             if (out != crPanes.get(crTab)) out.setVisibility(View.INVISIBLE);
             out.setTranslationY(0);
-        }});
-        if (SDK >= 31 && crStage != null && crStage.live) {
-            final FrameLayout fi = in;
-            android.animation.ValueAnimator fog = android.animation.ValueAnimator.ofFloat(7 * s, 0);
-            fog.setDuration(420);
-            fog.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                    try { CristalLive.fog(fi, (Float) a.getAnimatedValue()); } catch (Throwable ignored) { }
-                }
-            });
-            fog.start();
-        }
+        }}).start();
     }
 
     private FrameLayout crMsgBox;
@@ -9331,15 +9393,34 @@ public class Main extends Activity {
         msgBanner.show(item, prefs.getBoolean("msg_autoread", false));
     }
 
-    private void crTitleText() {
+    private void crTitleText() { crTitleText(false); }
+
+    private void crTitleText(boolean anim) {
         if (crTitle == null) return;
         int un = MsgCenter.unreadCount();
+        String carLbl = UsbTpms.shouldShowInUi(prefs)
+            ? (obdOn() ? "Vehículo · TPMS" : "Llantas · TPMS")
+            : I18n.t("Velocidad");
         String t = "music".equals(crTab) ? I18n.t("Reproduciendo") : "maint".equals(crTab) ? I18n.t("Mantenimientos")
             : "msg".equals(crTab) ? (I18n.t("Mensajes") + (un > 0 ? " (" + un + ")" : ""))
             : "wx".equals(crTab) ? I18n.t("Clima")
-            : "apps".equals(crTab) ? I18n.t("Apps") : I18n.t("Velocidad");
+            : "apps".equals(crTab) ? I18n.t("Apps") : carLbl;
         if ("wx".equals(crTab) && weatherNow != null && weatherNow.city != null && weatherNow.city.length() > 0) t = weatherNow.city;
-        crTitle.setText(t.toUpperCase(I18n.loc));
+        final String upper = t.toUpperCase(I18n.loc);
+        if (!anim || upper.contentEquals(crTitle.getText())) {
+            crTitle.setText(upper);
+            return;
+        }
+        crTitle.animate().cancel();
+        crTitle.animate().alpha(0f).translationY(-4 * s).setDuration(dur(95)).setInterpolator(CR_DECEL)
+            .withEndAction(new Runnable() {
+                public void run() {
+                    if (crTitle == null) return;
+                    crTitle.setText(upper);
+                    crTitle.setTranslationY(4 * s);
+                    crTitle.animate().alpha(1f).translationY(0f).setDuration(dur(165)).setInterpolator(CR_DECEL).start();
+                }
+            }).start();
     }
 
     /** Reproductor: la carátula a todo el ancho, la canción, la línea de tiempo en ola y tres botones grandes. */
@@ -9373,6 +9454,7 @@ public class Main extends Activity {
         prev.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
         play.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
         next.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_NEXT));
+        crPress(prev); crPress(play); crPress(next);
         float th = 30 * Math.max(1, FONT), ah = 26 * Math.max(1, FONT);
         if (vertical) {
             float A = Math.min(190, hh - big - 70);
@@ -9674,13 +9756,33 @@ public class Main extends Activity {
     private final List<TextView> crTileTv = new ArrayList<TextView>();
     private List<String> crTileKeys = new ArrayList<String>();
 
-    /** Los mismos datos que se eligen para la barra de arriba, en casillas; sin escáner, el botón para ponerlo. */
+    /** Los mismos datos que se eligen para la barra de arriba, en casillas + diagrama 2x2 TPMS USB. */
     private void crRenderObd() {
         if (crObdTiles == null) return;
         FrameLayout box = crObdTiles;
         box.removeAllViews();
         crTileTv.clear();
+        crTpmsCarView = null;
         float w = crBodyW, f1 = Math.max(1, FONT);
+        boolean showTpms = UsbTpms.shouldShowInUi(prefs) || UsbTpms.isEnabled(prefs);
+        float yOff = 0f;
+        if (showTpms) {
+            float tpmsH = obdOn() ? Math.min(185f, Math.max(138f, crTilesH * 0.48f)) : Math.max(168f, crTilesH - 54f);
+            crTpmsCarView = new UsbTpms.CarView(this, s, LIGHT, prefs);
+            place(box, crTpmsCarView, 0, 0, w, tpmsH);
+            crTpmsCarView.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showTpmsDiagDialog(); } });
+            yOff = tpmsH + 10f;
+            if (!obdOn()) {
+                crTileKeys = new ArrayList<String>();
+                TextView cfg = crTv("Diagnóstico y ajustes TPMS", 13.5f, false, true);
+                cfg.setGravity(Gravity.CENTER);
+                cfg.setBackground(Cristal.Pane.soft(s, 21, LIGHT));
+                place(box, cfg, 0, Math.max(yOff, crTilesH - 44f), w, 44f);
+                cfg.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showTpmsDiagDialog(); } });
+                crPress(cfg);
+                return;
+            }
+        }
         if (!obdOn()) {
             crTileKeys = new ArrayList<String>();
             TextView t = crTv("Enciende el monitor del motor en «Escáner OBD-II»", 14, true, false);
@@ -9697,6 +9799,8 @@ public class Main extends Activity {
         int cols = vertical ? Math.max(1, crTileKeys.size()) : 2;
         float gap = 9, cw = (w - gap * (cols - 1)) / cols, ch = 30 + 34 * f1;
         for (int k = 0; k < crTileKeys.size(); k++) {
+            float ty = yOff + (k / cols) * (ch + gap);
+            if (ty + ch > crTilesH + 4f) break;
             FrameLayout c = new FrameLayout(this);
             c.setBackground(Cristal.Pane.soft(s, 18, LIGHT));
             TextView a = crTv(ObdBar.label(crTileKeys.get(k)), 12, true, false);
@@ -9705,12 +9809,12 @@ public class Main extends Activity {
             TextView v = crTv("", 20, false, true);
             place(c, v, 12, 14 + 16 * f1, cw - 20, 26 * f1);
             crTileTv.add(v);
-            place(box, c, (k % cols) * (cw + gap), (k / cols) * (ch + gap), cw, ch);
+            place(box, c, (k % cols) * (cw + gap), ty, cw, ch);
             c.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { openVehiclePanel(); } });
             c.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View x) { openObdBarSettings(); return true; } });
         }
         int rows = (crTileKeys.size() + cols - 1) / cols;
-        float y = rows * (ch + gap) + 4;
+        float y = yOff + rows * (ch + gap) + 4;
         if (y + 46 <= crTilesH) {
             TextView b = crTv("Panel del vehículo", 14.5f, false, true);
             b.setGravity(Gravity.CENTER);
@@ -9719,6 +9823,197 @@ public class Main extends Activity {
             b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openVehiclePanel(); } });
         }
         crTickObd();
+    }
+
+    /** Banner flotante automatico de alerta critica TPMS (solo visible si alguna llanta dispara alarma). */
+    private void crBuildTpmsAlert() {
+        Cristal.Glass g = crGlass(20);
+        g.setVeil(0xE0991B1B);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding((int) (16 * s), (int) (10 * s), (int) (10 * s), (int) (10 * s));
+
+        TextView msg = tv("", 15f, 0xFFFFFFFF, true);
+        msg.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        msg.setSingleLine(true);
+        msg.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        crTpmsAlertTv = msg;
+        row.addView(msg, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView close = tv("✕", 14f, 0xE6FFFFFF, true);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding((int) (10 * s), (int) (4 * s), (int) (10 * s), (int) (4 * s));
+        close.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                crTpmsAlertMutedUntil = SystemClock.elapsedRealtime() + 300_000L;
+                updateTpmsUi();
+                toast("Alerta TPMS silenciada 5 min");
+            }
+        });
+        row.addView(close, new LinearLayout.LayoutParams(-2, -2));
+
+        g.addView(row, new FrameLayout.LayoutParams(-1, -1));
+        g.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { crOpenTpmsDetail(); } });
+        g.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (Math.min(460, premW() * 0.48f) * s), (int) (48 * s));
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = (int) ((vertical ? 74 : CR_M + 52) * s);
+        board.addView(g, lp);
+        crTpmsAlert = g;
+        crTpmsAlertShown = false;
+    }
+
+    private void crOpenTpmsDetail() {
+        if (crPanes.containsKey("car")) {
+            crShow("car");
+        } else {
+            showTpmsDiagDialog();
+        }
+    }
+
+    private void updateTpmsUi() {
+        if (crTpmsCarView != null) crTpmsCarView.invalidate();
+
+        boolean show = UsbTpms.shouldShowInUi(prefs);
+        if (crTpmsTv != null) {
+            if (!show) {
+                if (crTpmsTv.getVisibility() != View.GONE) {
+                    crTpmsTv.setVisibility(View.GONE);
+                    crTpmsW = 0f;
+                    h.post(crPillFit);
+                }
+            } else {
+                float minP = UsbTpms.minPsi();
+                int st = UsbTpms.worstState(prefs);
+                String txt = Float.isNaN(minP) ? "TPMS --" : String.format(java.util.Locale.US, "TPMS %.1f", minP);
+                int bgCol, fgCol;
+                if (st == UsbTpms.STATE_ALERT) {
+                    bgCol = 0x55EF4444; fgCol = LIGHT ? 0xFFB91C1C : 0xFFFCA5A5;
+                } else if (st == UsbTpms.STATE_WARN) {
+                    bgCol = 0x45F59E0B; fgCol = LIGHT ? 0xFFB45309 : 0xFFFBBF24;
+                } else {
+                    bgCol = 0x3822C55E; fgCol = LIGHT ? 0xFF15803D : 0xFF4ADE80;
+                }
+                crTpmsTv.setVisibility(View.VISIBLE);
+                crTpmsTv.setText(txt);
+                crTpmsTv.setTextColor(fgCol);
+                crTpmsTv.setBackground(round(bgCol, 14));
+                crTpmsW = (crTpmsTv.getPaint().measureText(txt) / s) + 28f;
+                h.post(crPillFit);
+            }
+        }
+
+        if (crTpmsAlert != null && crTpmsAlertTv != null) {
+            UsbTpms.Tire bad = show ? UsbTpms.firstAlertTire(prefs) : null;
+            boolean muted = SystemClock.elapsedRealtime() < crTpmsAlertMutedUntil;
+            if (bad != null && !muted) {
+                String pTxt = bad.hasData() ? String.format(java.util.Locale.US, "%.1f PSI", bad.psi) : "--";
+                String issue = bad.issueText(UsbTpms.lowPsi(prefs), UsbTpms.highPsi(prefs), UsbTpms.highTemp(prefs));
+                crTpmsAlertTv.setText("LLANTA " + UsbTpms.LONG_NAMES[bad.pos].toUpperCase(I18n.loc) + " · " + pTxt + " — " + issue);
+                crTpmsAlert.setPulseColor(0xEF4444, 520L);
+                if (!crTpmsAlertShown) {
+                    crTpmsAlertShown = true;
+                    crTpmsAlert.animate().cancel();
+                    crTpmsAlert.setVisibility(View.VISIBLE);
+                    crTpmsAlert.bringToFront();
+                    crTpmsAlert.setTranslationY(-36 * s);
+                    crTpmsAlert.setAlpha(0f);
+                    crTpmsAlert.animate().translationY(0f).alpha(1f).setDuration(dur(260)).setInterpolator(CR_DECEL).start();
+                }
+            } else if (crTpmsAlertShown) {
+                crTpmsAlertShown = false;
+                crTpmsAlert.setPulseColor(0, 0);
+                crTpmsAlert.animate().cancel();
+                crTpmsAlert.animate().translationY(-36 * s).alpha(0f).setDuration(dur(180)).setInterpolator(CR_DECEL)
+                    .withEndAction(new Runnable() {
+                        public void run() { if (!crTpmsAlertShown && crTpmsAlert != null) crTpmsAlert.setVisibility(View.GONE); }
+                    }).start();
+            }
+        }
+    }
+
+    private void showTpmsDiagDialog() {
+        final String rep = UsbTpms.diagnosticReport(this, prefs);
+        new TB(this, dlg()).raw()
+            .setTitle("TPMS USB · Diagnóstico")
+            .setMessage(rep)
+            .setPositiveButton("Guardar en logs", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    Guard.log("TPMS DIAG:\n" + rep);
+                    toast("Diagnóstico TPMS guardado en fallos.txt");
+                }
+            })
+            .setNeutralButton("Ajustes TPMS", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { settingsSub = null; showSettings(C_VEHICLE); }
+            })
+            .setNegativeButton("Cerrar", null)
+            .show();
+    }
+
+    private void pickTpmsUsbDialog() {
+        final List<android.hardware.usb.UsbDevice> list = UsbSerial.find(this);
+        String[] labels = new String[list.size() + 1];
+        labels[0] = "Automático (primer USB serie libre)";
+        for (int i = 0; i < list.size(); i++) labels[i + 1] = UsbSerial.label(list.get(i));
+        new TB(this, dlg()).raw()
+            .setTitle("Seleccionar receptor TPMS USB")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    String addr = w == 0 ? "" : UsbSerial.addr(list.get(w - 1));
+                    prefs.edit().putString(UsbTpms.PREF_ADDR, addr).apply();
+                    UsbTpms.stop();
+                    if (UsbTpms.isEnabled(prefs)) UsbTpms.start(Main.this, prefs);
+                    showSettings(settingsCat);
+                }
+            }).show();
+    }
+
+    private void editTpmsThresholdsDialog() {
+        final String[] opts = {
+            "Baja presión: " + String.format(java.util.Locale.US, "%.1f PSI", UsbTpms.lowPsi(prefs)),
+            "Alta presión: " + String.format(java.util.Locale.US, "%.1f PSI", UsbTpms.highPsi(prefs)),
+            "Alta temperatura: " + UsbTpms.highTemp(prefs) + " °C",
+            "Restaurar valores Mazda (26.1 / 45.0 PSI · 75 °C)"
+        };
+        new TB(this, dlg()).raw()
+            .setTitle("Umbrales de alarma TPMS")
+            .setItems(opts, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    if (w == 3) {
+                        prefs.edit()
+                            .putFloat(UsbTpms.PREF_LOW_PSI, UsbTpms.DEFAULT_LOW_PSI)
+                            .putFloat(UsbTpms.PREF_HIGH_PSI, UsbTpms.DEFAULT_HIGH_PSI)
+                            .putInt(UsbTpms.PREF_HIGH_TEMP, UsbTpms.DEFAULT_HIGH_TEMP).apply();
+                        updateTpmsUi();
+                        showSettings(settingsCat);
+                        return;
+                    }
+                    final android.widget.EditText et = new android.widget.EditText(Main.this);
+                    et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | (w < 2 ? android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+                    et.setText(w == 0 ? String.format(java.util.Locale.US, "%.1f", UsbTpms.lowPsi(prefs))
+                        : w == 1 ? String.format(java.util.Locale.US, "%.1f", UsbTpms.highPsi(prefs))
+                        : String.valueOf(UsbTpms.highTemp(prefs)));
+                    final int idx = w;
+                    new TB(Main.this, dlg()).raw()
+                        .setTitle(w == 0 ? "Límite baja presión (PSI)" : w == 1 ? "Límite alta presión (PSI)" : "Límite temperatura (°C)")
+                        .setView(et)
+                        .setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d2, int w2) {
+                                try {
+                                    float v = Float.parseFloat(et.getText().toString().trim().replace(',', '.'));
+                                    if (idx == 0 && v >= 10f && v <= 45f) prefs.edit().putFloat(UsbTpms.PREF_LOW_PSI, v).apply();
+                                    else if (idx == 1 && v >= 25f && v <= 80f) prefs.edit().putFloat(UsbTpms.PREF_HIGH_PSI, v).apply();
+                                    else if (idx == 2 && v >= 40f && v <= 120f) prefs.edit().putInt(UsbTpms.PREF_HIGH_TEMP, Math.round(v)).apply();
+                                    updateTpmsUi();
+                                    showSettings(settingsCat);
+                                } catch (Throwable ignored) { toast("Valor no válido"); }
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+                }
+            }).show();
     }
 
     private void crTickObd() {
@@ -11185,6 +11480,7 @@ public class Main extends Activity {
         prev.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
         play.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
         next.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_NEXT));
+        crPress(prev); crPress(play); crPress(next);
         if (horiz) {
             float bw = Math.min(w * 0.62f, w - 40), cy = hh / 2, big = 50;
             float ctlW = 44 + 22 + big + 22 + 44, tx = p, tw = bw - ctlW - 18;
@@ -19261,6 +19557,37 @@ public class Main extends Activity {
                     prefs.edit().putInt("speed_warn_hide", WARN_HIDE_S[i]).apply(); showSettings(settingsCat);
                 }});
         }
+        // Presion de llantas (TPMS USB directo, variante JMCQ / Deelife USB_L10)
+        LinearLayout tp = section(body, "Presión de llantas (TPMS USB)");
+        boolean tpOn = UsbTpms.isEnabled(prefs);
+        toggle(tp, "Leer receptor TPMS por USB", "Cierra la app TPMS de fábrica para que Free Launcher lea el puerto USB · " + UsbTpms.status(),
+            tpOn, new IntCb() { public void on(int i) {
+                boolean on = i == 1;
+                prefs.edit().putBoolean(UsbTpms.PREF_ON, on).apply();
+                if (on) UsbTpms.start(Main.this, prefs); else UsbTpms.stop();
+                rebuild(); showSettings(settingsCat);
+            }});
+        String tpAddr = prefs.getString(UsbTpms.PREF_ADDR, "");
+        row(tp, "Receptor USB", UsbTpms.deviceInfo(), tpAddr.length() > 0 ? tpAddr : "Automático",
+            new Runnable() { public void run() { pickTpmsUsbDialog(); } });
+        segmented(tp, "Velocidad serial", "Estándar Deelife / JMCQ: 19200 baudios", new String[]{"19200", "9600"},
+            UsbTpms.baud(prefs) == 9600 ? 1 : 0, new IntCb() { public void on(int i) {
+                prefs.edit().putInt(UsbTpms.PREF_BAUD, i == 1 ? 9600 : 19200).apply();
+                if (UsbTpms.isEnabled(prefs)) { UsbTpms.stop(); UsbTpms.start(Main.this, prefs); }
+                showSettings(settingsCat);
+            }});
+        row(tp, "Umbrales de alarma", "Presión baja/alta y temperatura máxima",
+            String.format(java.util.Locale.US, "%.1f–%.1f PSI · %d °C", UsbTpms.lowPsi(prefs), UsbTpms.highPsi(prefs), UsbTpms.highTemp(prefs)),
+            new Runnable() { public void run() { editTpmsThresholdsDialog(); } });
+        row(tp, "Diagnóstico USB TPMS", "Ver VID:PID, bytes recibidos y tramas HEX", "Abrir",
+            new Runnable() { public void run() { showTpmsDiagDialog(); } });
+        toggle(tp, "Modo prueba TPMS (simulación)", "Muestra lecturas del Mazda y dispara alerta de presión baja en Cristal",
+            UsbTpms.isDemo(), new IntCb() { public void on(int i) {
+                crTpmsAlertMutedUntil = 0L;
+                UsbTpms.toggleDemo(i == 1);
+                rebuild(); showSettings(settingsCat);
+            }});
+
         // Equipo: marca de la pantalla. Automático detecta FYT (com.syu.ms); con FYT se ofrecen las luces y los datos del carro
         LinearLayout eq = section(body, "Equipo");
         final String[] hws = {"auto", "generic", "fyt"};
